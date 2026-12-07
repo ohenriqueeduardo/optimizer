@@ -2,7 +2,15 @@
 
 > **Suíte completa de otimização, manutenção, gerenciamento de aplicativos e diagnóstico de drivers para Windows 11.**
 
-Desenvolvido por **Henrique Eduardo (HQ Tech)** — Versão atual: **v2.6.1**
+Desenvolvido por **Henrique Eduardo (HQ Tech)** — Versão atual: **v2.6.2**
+
+---
+
+## Novidades da Versão v2.6.2
+
+- **Instalador com Termo de Aceite:** inclusão da etapa obrigatória de aceite explicando o processamento local dos dados técnicos do sistema (hardware, drivers, Windows Update, aplicativos e métricas pós-reinicialização).
+- **Atualizar / Reparar automático:** o instalador detecta instâncias anteriores do **HQ Tech Control Center** no computador e oferece a opção de atualizar ou reparar preservando os dados de manutenção.
+- **Nome de arquivo padronizado:** instalador gerado como `HQ Tech Control Center Setup 2.6.2.exe`.
 
 ---
 

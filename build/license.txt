@@ -1,0 +1,25 @@
+﻿TERMO DE ACEITE E POLÍTICA DE USO — HQ TECH CONTROL CENTER
+
+© 2026 Henrique Eduardo (HQ Tech). Todos os direitos reservados.
+
+Ao instalar e utilizar o HQ Tech Control Center, você concorda com os seguintes termos:
+
+1. COLETA E PROCESSAMENTO DE DADOS TÉCNICOS DO SISTEMA
+Para que o aplicativo execute corretamente suas funções de diagnóstico, otimização, atualização de programas e drivers, você autoriza o HQ Tech Control Center a ler e processar localmente na sua máquina as seguintes informações essenciais:
+- Especificações de hardware (CPU, GPU, memória RAM, placa-mãe, modelo do equipamento e armazenamento em disco).
+- Lista de drivers instalados, versões e dispositivos do sistema.
+- Status de atualizações do Windows Update e pacotes/aplicativos instalados (via Winget e Microsoft Store).
+- Contagem de processos ativos e serviços em execução para o comparativo Antes vs Depois pós-reinicialização.
+- Logs técnicos de otimização e datas da última manutenção semanal/profunda armazenados localmente na pasta de dados do usuário.
+
+Observação: Todos esses dados são processados localmente para o funcionamento do software e não são vendidos ou compartilhados com terceiros.
+
+2. PRIVILÉGIOS DE ADMINISTRADOR E REINICIALIZAÇÃO
+- O aplicativo requer privilégios de Administrador para aplicar otimizações de registro, limpeza de caches do sistema, ajustes de serviços e instalações via Winget.
+- As rotinas de Manutenção Semanal e Otimização Profunda exigem a reinicialização do Windows ao final do processo.
+
+3. PROPRIEDADE INTELECTUAL E PROIBIÇÃO DE PLÁGIO
+- Este software, sua marca (HQ Tech), logotipo e código são propriedade exclusiva de Henrique Eduardo (@ohenriqueeduardo).
+- É expressamente proibida a cópia, redistribuição, modificação de marca (rebranding) ou comercialização sem autorização prévia por escrito.
+
+Clique em "Eu Concordo" para aceitar estes termos e prosseguir com a instalação, atualização ou reparo.
