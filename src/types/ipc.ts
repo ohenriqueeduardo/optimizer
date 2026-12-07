@@ -57,6 +57,9 @@ export interface VendorDriverPortal {
   portalName: string;
   url: string;
   wingetId?: string;
+  suiteInstalled?: boolean;
+  suiteLaunchPath?: string;
+  suiteUrl?: string;
   recommendation: string;
 }
 
@@ -100,7 +103,19 @@ export interface InstallAppItem {
   id: string;
   name: string;
   wingetId: string;
-  category: 'Navegadores & Comunicação' | 'Desenvolvimento' | 'Monitoramento de Hardware' | 'Produtividade & Office' | 'Design & Edição' | 'Jogos';
+  category:
+    | 'Navegadores & Comunicação'
+    | 'Desenvolvimento'
+    | 'Runtimes (.NET / Java / VC++)'
+    | 'Monitoramento de Hardware'
+    | 'Produtividade & Office'
+    | 'Utilitários & Downloads'
+    | 'Segurança & Senhas'
+    | 'Mídia & Codecs'
+    | 'Design & Edição'
+    | 'Impressão 3D'
+    | 'Jogos'
+    | 'IA & Outros';
   fallbackUrl: string;
   description: string;
   silent: boolean;
@@ -122,4 +137,33 @@ export interface TaskProgressEvent {
   currentTitle: string;
   logLine: string;
   status: 'running' | 'success' | 'error' | 'completed';
+}
+
+export interface OptimizationSnapshot {
+  capturedAt: string;
+  usedRamPercent: number;
+  freeRamGB: number;
+  totalRamGB: number;
+  diskFreeGB: number;
+  diskTotalGB: number;
+  processCount: number;
+  runningServicesCount: number;
+}
+
+export interface OptimizationComparisonState {
+  pending: boolean;
+  mode: 'weekly' | 'deep';
+  startedAt: string;
+  before: OptimizationSnapshot;
+  after?: OptimizationSnapshot;
+  dismissed?: boolean;
+}
+
+export interface AppUpdateInfo {
+  available: boolean;
+  currentVersion: string;
+  latestVersion?: string;
+  releaseName?: string;
+  downloadUrl?: string;
+  releaseUrl?: string;
 }

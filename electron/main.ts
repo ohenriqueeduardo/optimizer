@@ -1,26 +1,142 @@
-import { app, BrowserWindow, ipcMain, shell } from 'electron';
+import { app, BrowserWindow, ipcMain, Menu, nativeImage, net, Notification, shell, Tray } from 'electron';
 import path from 'path';
 import fs from 'fs';
-import { spawn } from 'child_process';
+import os from 'os';
+import { spawn, spawnSync } from 'child_process';
+import { AppUpdateInfo, OptimizationComparisonState, OptimizationSnapshot } from '../src/types/ipc';
 import { runPowerShell, sendProgress } from './ps';
 import { getSystemInfo, getLiveMetrics, checkWindowsUpdate, scanDrivers } from './system';
 import { scanUpgradableApps, upgradeApps, installApps } from './winget';
 
 let mainWindow: BrowserWindow | null = null;
+let tray: Tray | null = null;
+let isQuitting = false;
+
+const ONE_DAY_MS = 24 * 60 * 60 * 1000;
+const WEEKLY_INTERVAL_MS = 7 * ONE_DAY_MS;
+const DEEP_INTERVAL_MS = 90 * ONE_DAY_MS;
+const UPDATE_NOTIFY_COOLDOWN_MS = 6 * 60 * 60 * 1000;
+
+interface SchedulerState {
+  lastWeeklyRunAt?: number;
+  lastDeepRunAt?: number;
+  lastUpdateNotifiedAt?: number;
+  lastWeeklyNotifiedAt?: number;
+  lastDeepNotifiedAt?: number;
+}
+
+function getSchedulerStatePath(): string {
+  return path.join(app.getPath('userData'), 'scheduler-state.json');
+}
+
+function readSchedulerState(): SchedulerState {
+  try {
+    const file = getSchedulerStatePath();
+    if (fs.existsSync(file)) {
+      return JSON.parse(fs.readFileSync(file, 'utf8')) as SchedulerState;
+    }
+  } catch {
+    // Ignore malformed scheduler state
+  }
+  return {};
+}
+
+function writeSchedulerState(patch: Partial<SchedulerState>): void {
+  try {
+    const current = readSchedulerState();
+    const next = { ...current, ...patch };
+    fs.mkdirSync(app.getPath('userData'), { recursive: true });
+    fs.writeFileSync(getSchedulerStatePath(), JSON.stringify(next, null, 2), 'utf8');
+  } catch {
+    // Ignore write errors
+  }
+}
+
+function isRunningAsAdmin(): boolean {
+  try {
+    const res = spawnSync('net', ['session'], { windowsHide: true });
+    return res.status === 0;
+  } catch {
+    return false;
+  }
+}
+
+function showMainWindow(): void {
+  if (!mainWindow) return;
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.show();
+  mainWindow.maximize();
+  mainWindow.focus();
+}
+
+function sendTrayAction(action: 'upgrade-all' | 'run-weekly' | 'run-deep' | 'check-updates'): void {
+  showMainWindow();
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send('mw:tray-action', action);
+  }
+}
+
+function showAppNotification(title: string, body: string, onClick?: () => void): void {
+  if (!Notification.isSupported()) return;
+  const iconPath = resolveAppIcon();
+  const notif = new Notification({
+    title,
+    body,
+    icon: iconPath ? nativeImage.createFromPath(iconPath) : undefined
+  });
+  if (onClick) {
+    notif.on('click', () => {
+      showMainWindow();
+      onClick();
+    });
+  } else {
+    notif.on('click', () => showMainWindow());
+  }
+  notif.show();
+}
+
+function resolveAppIcon(): string | undefined {
+  const candidates = [
+    path.join(__dirname, '../public/icon.ico'),
+    path.join(__dirname, '../dist/icon.ico'),
+    path.join(__dirname, '../public/icon.png'),
+    path.join(__dirname, '../dist/icon.png')
+  ];
+  return candidates.find((p) => fs.existsSync(p));
+}
 
 function createWindow(): void {
+  Menu.setApplicationMenu(null);
+
   mainWindow = new BrowserWindow({
     width: 1280,
     height: 840,
     minWidth: 1024,
     minHeight: 700,
-    backgroundColor: '#030712',
-    title: 'MW Informática - Control Center & Otimizador Windows 11',
+    backgroundColor: '#0B0D10',
+    icon: resolveAppIcon(),
+    title: 'HQ Tech Control Center',
+    titleBarStyle: 'hidden',
+    titleBarOverlay: {
+      color: '#0B0D10',
+      symbolColor: '#B6B6B8',
+      height: 36
+    },
     autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,
       nodeIntegration: false
+    }
+  });
+
+  mainWindow.removeMenu();
+  mainWindow.maximize();
+
+  mainWindow.on('close', (event) => {
+    if (!isQuitting) {
+      event.preventDefault();
+      mainWindow?.hide();
     }
   });
 
@@ -46,11 +162,93 @@ async function openUriSafely(uri: string): Promise<void> {
   }
 }
 
+function getComparisonStatePath(): string {
+  return path.join(app.getPath('userData'), 'optimization-comparison.json');
+}
+
+function readComparisonState(): OptimizationComparisonState | null {
+  try {
+    const file = getComparisonStatePath();
+    if (fs.existsSync(file)) {
+      return JSON.parse(fs.readFileSync(file, 'utf8')) as OptimizationComparisonState;
+    }
+  } catch {
+    // Ignore malformed comparison state
+  }
+  return null;
+}
+
+function writeComparisonState(state: OptimizationComparisonState): void {
+  try {
+    fs.mkdirSync(app.getPath('userData'), { recursive: true });
+    fs.writeFileSync(getComparisonStatePath(), JSON.stringify(state, null, 2), 'utf8');
+  } catch {
+    // Ignore write errors
+  }
+}
+
+async function captureOptimizationSnapshot(): Promise<OptimizationSnapshot> {
+  const totalBytes = os.totalmem();
+  const freeBytes = os.freemem();
+  const totalRamGB = Math.round((totalBytes / 1024 ** 3) * 100) / 100;
+  const freeRamGB = Math.round((freeBytes / 1024 ** 3) * 100) / 100;
+  const usedRamPercent = totalBytes > 0 ? Math.round(((totalBytes - freeBytes) / totalBytes) * 1000) / 10 : 0;
+
+  let diskTotalGB = 0;
+  let diskFreeGB = 0;
+  let processCount = 0;
+  let runningServicesCount = 0;
+
+  try {
+    const ps = `
+      $d = Get-PSDrive -Name C -ErrorAction SilentlyContinue
+      $procs = @(Get-Process -ErrorAction SilentlyContinue).Count
+      $svcs = @(Get-Service -ErrorAction SilentlyContinue | Where-Object { $_.Status -eq 'Running' }).Count
+      [PSCustomObject]@{
+        DiskTotal = if ($d) { [math]::Round(($d.Used + $d.Free)/1GB, 1) } else { 0 }
+        DiskFree = if ($d) { [math]::Round($d.Free/1GB, 1) } else { 0 }
+        Procs = $procs
+        Svcs = $svcs
+      } | ConvertTo-Json -Compress
+    `;
+    const raw = await runPowerShell(ps, 12000);
+    const parsed = JSON.parse(raw) as { DiskTotal: number; DiskFree: number; Procs: number; Svcs: number };
+    diskTotalGB = parsed.DiskTotal || 0;
+    diskFreeGB = parsed.DiskFree || 0;
+    processCount = parsed.Procs || 0;
+    runningServicesCount = parsed.Svcs || 0;
+  } catch {
+    // Keep defaults if PowerShell fails
+  }
+
+  return {
+    capturedAt: new Date().toISOString(),
+    usedRamPercent,
+    freeRamGB,
+    totalRamGB,
+    diskFreeGB,
+    diskTotalGB,
+    processCount,
+    runningServicesCount
+  };
+}
+
 async function runOptimizationTasks(
   jobId: string,
   tasks: { id: string; title: string; commands: string[] }[],
   simulateOnly: boolean
 ): Promise<{ success: boolean; logPath: string }> {
+  if (!simulateOnly && (jobId.startsWith('opt-weekly-') || jobId.startsWith('opt-deep-'))) {
+    const before = await captureOptimizationSnapshot();
+    writeComparisonState({
+      pending: true,
+      mode: jobId.startsWith('opt-deep-') ? 'deep' : 'weekly',
+      startedAt: new Date().toISOString(),
+      before,
+      dismissed: false
+    });
+  }
+
   const totalSteps = tasks.length;
   const logLines: string[] = [];
   const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
@@ -131,10 +329,260 @@ async function runOptimizationTasks(
     status: 'completed'
   });
 
+  if (!simulateOnly) {
+    const now = Date.now();
+    if (jobId.startsWith('opt-weekly-')) {
+      writeSchedulerState({ lastWeeklyRunAt: now });
+    } else if (jobId.startsWith('opt-deep-')) {
+      writeSchedulerState({ lastDeepRunAt: now });
+    }
+  }
+
   return { success: true, logPath };
 }
 
-app.whenReady().then(() => {
+function createTray(): void {
+  if (tray) return;
+  const iconPath = resolveAppIcon();
+  const icon = iconPath ? nativeImage.createFromPath(iconPath) : nativeImage.createEmpty();
+  tray = new Tray(icon);
+  tray.setToolTip('HQ Tech Control Center');
+
+  const menu = Menu.buildFromTemplate([
+    {
+      label: 'Abrir HQ Tech Control Center',
+      click: () => showMainWindow()
+    },
+    { type: 'separator' },
+    {
+      label: 'Atualizar Tudo (Apps + Store)',
+      click: () => sendTrayAction('upgrade-all')
+    },
+    {
+      label: 'Otimização Semanal',
+      click: () => sendTrayAction('run-weekly')
+    },
+    {
+      label: 'Verificar Atualizações',
+      click: () => sendTrayAction('check-updates')
+    },
+    { type: 'separator' },
+    {
+      label: 'Sair',
+      click: () => {
+        isQuitting = true;
+        app.quit();
+      }
+    }
+  ]);
+
+  tray.setContextMenu(menu);
+  tray.on('click', () => showMainWindow());
+  tray.on('double-click', () => showMainWindow());
+}
+
+async function runScheduledMaintenanceChecks(): Promise<void> {
+  const now = Date.now();
+  const state = readSchedulerState();
+
+  try {
+    const [wu, apps] = await Promise.all([
+      checkWindowsUpdate().catch(() => null),
+      scanUpgradableApps().catch(() => [])
+    ]);
+
+    const wuCount = wu?.pendingCount || 0;
+    const appsCount = apps.length;
+
+    if (
+      (wuCount > 0 || appsCount > 0) &&
+      (!state.lastUpdateNotifiedAt || now - state.lastUpdateNotifiedAt >= UPDATE_NOTIFY_COOLDOWN_MS)
+    ) {
+      const parts: string[] = [];
+      if (wuCount > 0) parts.push(`${wuCount} atualização(ões) do Windows`);
+      if (appsCount > 0) parts.push(`${appsCount} aplicativo(s) desatualizado(s)`);
+      showAppNotification(
+        'Atualizações Disponíveis • HQ Tech',
+        `Detectado: ${parts.join(' e ')}. Clique para abrir e atualizar.`,
+        () => sendTrayAction('check-updates')
+      );
+      writeSchedulerState({ lastUpdateNotifiedAt: now });
+    }
+  } catch {
+    // Ignore background update check errors
+  }
+
+  // Initialize baseline timestamps on first run so we don't trigger immediately on day 0
+  if (!state.lastWeeklyRunAt && !state.lastDeepRunAt) {
+    writeSchedulerState({ lastWeeklyRunAt: now, lastDeepRunAt: now });
+    return;
+  }
+
+  if (
+    state.lastDeepRunAt &&
+    now - state.lastDeepRunAt >= DEEP_INTERVAL_MS &&
+    (!state.lastDeepNotifiedAt || now - state.lastDeepNotifiedAt >= ONE_DAY_MS)
+  ) {
+    writeSchedulerState({ lastDeepNotifiedAt: now });
+    showAppNotification(
+      'Otimização Profunda (3 Meses) • HQ Tech',
+      'Já se passaram 3 meses desde a última otimização pesada. Iniciando verificação.',
+      () => sendTrayAction('run-deep')
+    );
+    sendTrayAction('run-deep');
+    return;
+  }
+
+  if (
+    state.lastWeeklyRunAt &&
+    now - state.lastWeeklyRunAt >= WEEKLY_INTERVAL_MS &&
+    (!state.lastWeeklyNotifiedAt || now - state.lastWeeklyNotifiedAt >= ONE_DAY_MS)
+  ) {
+    writeSchedulerState({ lastWeeklyNotifiedAt: now });
+    showAppNotification(
+      'Otimização Semanal • HQ Tech',
+      'Já se passaram 7 dias desde a última manutenção semanal. Iniciando otimização.',
+      () => sendTrayAction('run-weekly')
+    );
+    sendTrayAction('run-weekly');
+  }
+}
+
+const gotSingleInstanceLock = app.requestSingleInstanceLock();
+if (!gotSingleInstanceLock) {
+  app.quit();
+} else {
+  app.on('second-instance', (_event, argv) => {
+    showMainWindow();
+    if (argv.includes('--tray-action=upgrade-all')) {
+      sendTrayAction('upgrade-all');
+    } else if (argv.includes('--tray-action=run-weekly')) {
+      sendTrayAction('run-weekly');
+    }
+  });
+}
+
+const GITHUB_LATEST_RELEASE_API = 'https://api.github.com/repos/ohenriqueeduardo/optimizer/releases/latest';
+
+function isNewerVersion(latestRaw: string, currentRaw: string): boolean {
+  const clean = (v: string) =>
+    v
+      .replace(/^v/i, '')
+      .split('-')[0]
+      .split('.')
+      .map((n) => parseInt(n, 10) || 0);
+  const a = clean(latestRaw);
+  const b = clean(currentRaw);
+  const len = Math.max(a.length, b.length);
+  for (let i = 0; i < len; i++) {
+    const va = a[i] || 0;
+    const vb = b[i] || 0;
+    if (va > vb) return true;
+    if (va < vb) return false;
+  }
+  return false;
+}
+
+async function checkForAppUpdate(notifyIfAvailable = true): Promise<AppUpdateInfo> {
+  const currentVersion = app.getVersion();
+  try {
+    const res = await net.fetch(GITHUB_LATEST_RELEASE_API, {
+      headers: {
+        'User-Agent': 'HQ-Tech-Control-Center-Updater',
+        Accept: 'application/vnd.github+json'
+      }
+    });
+    if (!res.ok) {
+      return { available: false, currentVersion };
+    }
+    const data = (await res.json()) as {
+      tag_name?: string;
+      name?: string;
+      html_url?: string;
+      assets?: { name?: string; browser_download_url?: string }[];
+    };
+    const latestVersion = (data.tag_name || '').replace(/^v/i, '');
+    if (!latestVersion || !isNewerVersion(latestVersion, currentVersion)) {
+      return { available: false, currentVersion, latestVersion };
+    }
+
+    const exeAsset = (data.assets || []).find(
+      (a) => a.name && a.name.toLowerCase().endsWith('.exe') && a.browser_download_url
+    );
+
+    const info: AppUpdateInfo = {
+      available: true,
+      currentVersion,
+      latestVersion,
+      releaseName: data.name || `HQ Tech Control Center v${latestVersion}`,
+      downloadUrl: exeAsset?.browser_download_url || data.html_url,
+      releaseUrl: data.html_url
+    };
+
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('mw:app-update-available', info);
+    }
+    if (notifyIfAvailable) {
+      showAppNotification(
+        `Nova Atualização: v${latestVersion} • HQ Tech`,
+        'Uma nova versão do HQ Tech Control Center está disponível. Clique para atualizar.'
+      );
+    }
+    return info;
+  } catch {
+    return { available: false, currentVersion };
+  }
+}
+
+async function downloadAndInstallAppUpdate(
+  downloadUrl: string
+): Promise<{ success: boolean; error?: string }> {
+  try {
+    if (!downloadUrl.toLowerCase().endsWith('.exe')) {
+      await shell.openExternal(downloadUrl);
+      return { success: true };
+    }
+
+    const res = await net.fetch(downloadUrl, {
+      headers: { 'User-Agent': 'HQ-Tech-Control-Center-Updater' }
+    });
+    if (!res.ok) {
+      return { success: false, error: `Falha ao baixar instalador (HTTP ${res.status})` };
+    }
+
+    const arrayBuf = await res.arrayBuffer();
+    const setupPath = path.join(os.tmpdir(), 'HQ-Tech-Control-Center-Setup.exe');
+    fs.writeFileSync(setupPath, Buffer.from(arrayBuf));
+
+    spawn(setupPath, [], { detached: true, stdio: 'ignore' }).unref();
+    isQuitting = true;
+    setTimeout(() => app.quit(), 600);
+    return { success: true };
+  } catch (err) {
+    return {
+      success: false,
+      error: err instanceof Error ? err.message : 'Erro desconhecido ao baixar atualização.'
+    };
+  }
+}
+
+app.setName('HQ Tech Control Center');
+app.setAppUserModelId('com.hqtech.controlcenter');
+
+app.whenReady().then(async () => {
+  if (!isRunningAsAdmin() && !process.argv.includes('--no-elevate-retry')) {
+    const exePath = process.execPath.replace(/'/g, "''");
+    const rawArgs = [...process.argv.slice(1), '--no-elevate-retry'];
+    const argClause = `-ArgumentList @(${rawArgs.map((a) => `'${a.replace(/'/g, "''")}'`).join(', ')})`;
+    try {
+      await runPowerShell(`Start-Process -FilePath '${exePath}' ${argClause} -Verb RunAs`, 15000);
+      app.exit(0);
+      return;
+    } catch {
+      // User declined UAC; continue in standard mode
+    }
+  }
+
   ipcMain.handle('mw:get-system-info', () => getSystemInfo(false));
   ipcMain.handle('mw:get-live-metrics', () => getLiveMetrics());
   ipcMain.handle('mw:check-windows-update', () => checkWindowsUpdate());
@@ -185,11 +633,81 @@ app.whenReady().then(() => {
     ) => installApps(mainWindow, payload.jobId, payload.apps)
   );
 
+  ipcMain.handle('mw:reboot-pc', () => {
+    spawn('shutdown', ['/r', '/t', '0'], { windowsHide: true, detached: true }).unref();
+  });
+
+  ipcMain.handle('mw:get-optimization-comparison', async () => {
+    const state = readComparisonState();
+    if (!state || state.dismissed) return null;
+    if (state.pending && !state.after) {
+      const after = await captureOptimizationSnapshot();
+      const updated: OptimizationComparisonState = {
+        ...state,
+        pending: false,
+        after
+      };
+      writeComparisonState(updated);
+      return updated;
+    }
+    return state.after ? state : null;
+  });
+
+  ipcMain.handle('mw:dismiss-optimization-comparison', () => {
+    const state = readComparisonState();
+    if (state) {
+      writeComparisonState({ ...state, pending: false, dismissed: true });
+    }
+  });
+
+  ipcMain.handle('mw:check-app-update', () => checkForAppUpdate(false));
+  ipcMain.handle('mw:install-app-update', (_event, downloadUrl: string) =>
+    downloadAndInstallAppUpdate(downloadUrl)
+  );
+
+  if (process.platform === 'win32') {
+    const iconPath = resolveAppIcon() || process.execPath;
+    app.setUserTasks([
+      {
+        program: process.execPath,
+        arguments: '--tray-action=upgrade-all',
+        iconPath,
+        iconIndex: 0,
+        title: 'Atualizar Tudo (Apps + Store)',
+        description: 'Atualiza todos os aplicativos via Winget e Microsoft Store'
+      },
+      {
+        program: process.execPath,
+        arguments: '--tray-action=run-weekly',
+        iconPath,
+        iconIndex: 0,
+        title: 'Otimização Semanal',
+        description: 'Executa a manutenção semanal e reinicia o PC'
+      }
+    ]);
+  }
+
   createWindow();
+  createTray();
+
+  setTimeout(() => {
+    runScheduledMaintenanceChecks();
+    checkForAppUpdate(true);
+  }, 15000);
+
+  setInterval(() => {
+    runScheduledMaintenanceChecks();
+  }, 60 * 60 * 1000);
+
+  setInterval(() => {
+    checkForAppUpdate(true);
+  }, 6 * 60 * 60 * 1000);
+});
+
+app.on('before-quit', () => {
+  isQuitting = true;
 });
 
 app.on('window-all-closed', () => {
-  if (process.platform !== 'darwin') {
-    app.quit();
-  }
+  // Keep running in system tray until user selects Sair
 });

@@ -1,8 +1,9 @@
 import React from 'react';
-import { Eye, ShieldAlert, ShieldCheck, Zap } from 'lucide-react';
+import { ShieldAlert, ShieldCheck } from 'lucide-react';
 import { SystemInfo } from '../types/ipc';
+import { HqTechLogo } from './HqTechLogo';
 
-export type TabKey = 'dashboard' | 'weekly' | 'deep' | 'updater' | 'installer' | 'drivers';
+export type TabKey = 'dashboard' | 'updater' | 'installer' | 'drivers';
 
 export interface NavItemConfig {
   key: TabKey;
@@ -17,9 +18,7 @@ interface SidebarProps {
   activeTab: TabKey;
   navItems: NavItemConfig[];
   sysInfo: SystemInfo | null;
-  simulateMode: boolean;
   onSelectTab: (key: TabKey) => void;
-  onToggleSimulate: () => void;
   onRelaunchAdmin: () => void;
 }
 
@@ -27,22 +26,20 @@ export function Sidebar({
   activeTab,
   navItems,
   sysInfo,
-  simulateMode,
   onSelectTab,
-  onToggleSimulate,
   onRelaunchAdmin
 }: SidebarProps) {
   return (
     <aside className="hover-sidebar">
       <div>
         {/* Brand Logo */}
-        <div className="flex items-center gap-3.5 px-1 pb-4 mb-4 border-b border-slate-800/80">
-          <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-cyan-500 to-blue-600 flex items-center justify-center shrink-0 shadow-lg">
-            <Zap className="w-6 h-6 text-white" />
+        <div className="flex items-center gap-3 px-1 pb-4 mb-4 border-b border-slate-800/80">
+          <div className="w-11 h-11 rounded-2xl bg-slate-900/90 border border-cyan-500/30 flex items-center justify-center shrink-0 shadow-lg">
+            <HqTechLogo compact height={28} />
           </div>
           <div className="sidebar-reveal min-w-0">
-            <h1 className="font-bold text-base tracking-tight text-white truncate">MW Control Center</h1>
-            <p className="text-xs text-cyan-400 font-medium truncate">Windows 11 Optimizer Suite</p>
+            <HqTechLogo height={26} />
+            <p className="text-[11px] text-cyan-400 font-mono tracking-wider truncate mt-0.5">CONTROL_CENTER</p>
           </div>
         </div>
 
@@ -82,39 +79,6 @@ export function Sidebar({
 
       {/* Bottom Footer Controls */}
       <div className="space-y-2.5 pt-4 border-t border-slate-800/80">
-        <button
-          type="button"
-          onClick={onToggleSimulate}
-          title="Alternar Modo Simulação (Testar sem alterar registro)"
-          className="w-full h-11 rounded-xl bg-slate-900/90 border border-slate-800 px-3 flex items-center justify-between hover:border-cyan-500/40"
-        >
-          <div className="flex items-center gap-3.5 min-w-0">
-            <div className="nav-icon-box">
-              <Eye className={`w-5 h-5 ${simulateMode ? 'text-cyan-400' : 'text-slate-400'}`} />
-            </div>
-            <div className="sidebar-reveal text-left min-w-0">
-              <div className="text-xs font-semibold text-slate-200 truncate">
-                {simulateMode ? 'Simulação Ativa' : 'Modo Simulação'}
-              </div>
-              <div className="text-[10px] text-slate-400 truncate">Testar sem alterar sistema</div>
-            </div>
-          </div>
-
-          <div className="sidebar-reveal shrink-0">
-            <div
-              className={`w-9 h-5 rounded-full p-0.5 transition-colors ${
-                simulateMode ? 'bg-cyan-500' : 'bg-slate-700'
-              }`}
-            >
-              <div
-                className={`w-4 h-4 rounded-full bg-white transition-transform ${
-                  simulateMode ? 'translate-x-4' : 'translate-x-0'
-                }`}
-              />
-            </div>
-          </div>
-        </button>
-
         {sysInfo && (
           <button
             type="button"

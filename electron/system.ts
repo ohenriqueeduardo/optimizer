@@ -141,29 +141,57 @@ const OEM_PORTAL_RULES: OemPortalRule[] = [
 
 const GPU_PORTAL_META: Record<
   'NVIDIA' | 'AMD' | 'Intel',
-  { component: string; portalName: string; url: string; wingetId?: string; recommendation: string }
+  {
+    component: string;
+    portalName: string;
+    url: string;
+    suiteUrl?: string;
+    suitePaths: string[];
+    wingetId?: string;
+    recommendation: string;
+  }
 > = {
   NVIDIA: {
     component: 'Placa de Vídeo (GPU)',
-    portalName: 'NVIDIA Drivers / NVIDIA App',
+    portalName: 'NVIDIA App / Drivers GeForce',
     url: 'https://www.nvidia.com/pt-br/geforce/drivers/',
-    wingetId: 'Nvidia.GeForceExperience',
-    recommendation: 'Drivers Game Ready ou Studio direto pelo portal NVIDIA.'
+    suiteUrl: 'https://www.nvidia.com/pt-br/software/nvidia-app/',
+    suitePaths: [
+      'C:\\Program Files\\NVIDIA Corporation\\NVIDIA app\\CEF\\NVIDIA app.exe',
+      'C:\\Program Files\\NVIDIA Corporation\\NVIDIA GeForce Experience\\NVIDIA GeForce Experience.exe'
+    ],
+    recommendation: 'Drivers Game Ready ou Studio direto pelo NVIDIA App ou portal GeForce.'
   },
   AMD: {
     component: 'Placa de Vídeo (GPU)',
     portalName: 'AMD Software: Adrenalin Edition',
     url: 'https://www.amd.com/pt/support/download/drivers.html',
+    suitePaths: ['C:\\Program Files\\AMD\\CNext\\CNext\\RadeonSoftware.exe'],
     recommendation: 'Auto-Detect AMD para pacote Adrenalin certificado.'
   },
   Intel: {
     component: 'Gráficos Integrados / GPU',
     portalName: 'Intel Driver & Support Assistant',
     url: 'https://www.intel.com.br/content/www/br/pt/support/detect.html',
+    suitePaths: [
+      'C:\\Program Files (x86)\\Intel\\Driver and Support Assistant\\DSATray.exe',
+      'C:\\Program Files\\Intel\\Driver and Support Assistant\\DSATray.exe'
+    ],
     wingetId: 'Intel.IntelDriverAndSupportAssistant',
     recommendation: 'Verifica drivers gráficos, Wi-Fi e Bluetooth Intel.'
   }
 };
+
+function findFirstExistingPath(paths: string[]): string | undefined {
+  for (const p of paths) {
+    try {
+      if (fs.existsSync(p)) return p;
+    } catch {
+      // Ignore path access errors
+    }
+  }
+  return undefined;
+}
 
 let cachedHardware: StaticHardwareSnapshot | null = null;
 let cachedWindowsUpdates: WindowsUpdateItem[] = [];
@@ -257,6 +285,7 @@ export function buildVendorDriverPortals(sys: SystemInfo): VendorDriverPortal[] 
   for (const gpu of sys.gpuList) {
     if (gpu.vendor === 'Other') continue;
     const meta = GPU_PORTAL_META[gpu.vendor];
+    const suiteLaunchPath = findFirstExistingPath(meta.suitePaths);
     portals.push({
       id: `gpu-${gpu.vendor.toLowerCase()}-${gpu.name}`,
       component: meta.component,
@@ -264,7 +293,10 @@ export function buildVendorDriverPortals(sys: SystemInfo): VendorDriverPortal[] 
       vendorName: gpu.vendor,
       portalName: meta.portalName,
       url: meta.url,
+      suiteUrl: meta.suiteUrl,
       wingetId: meta.wingetId,
+      suiteInstalled: Boolean(suiteLaunchPath),
+      suiteLaunchPath,
       recommendation: meta.recommendation
     });
   }
@@ -280,6 +312,7 @@ export function buildVendorDriverPortals(sys: SystemInfo): VendorDriverPortal[] 
       recommendation: 'Chipset Ryzen, energia e barramentos PCIe/USB.'
     });
   } else if (sys.cpuVendor === 'Intel') {
+    const intelDsaPath = findFirstExistingPath(GPU_PORTAL_META.Intel.suitePaths);
     portals.push({
       id: 'cpu-intel-chipset',
       component: 'Processador & Chipset',
@@ -288,6 +321,8 @@ export function buildVendorDriverPortals(sys: SystemInfo): VendorDriverPortal[] 
       portalName: 'Intel Driver & Support Assistant',
       url: 'https://www.intel.com.br/content/www/br/pt/support/detect.html',
       wingetId: 'Intel.IntelDriverAndSupportAssistant',
+      suiteInstalled: Boolean(intelDsaPath),
+      suiteLaunchPath: intelDsaPath,
       recommendation: 'Drivers de Chipset INF, MEI, Rapid Storage e rede.'
     });
   }

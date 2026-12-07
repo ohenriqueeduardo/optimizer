@@ -1,12 +1,35 @@
 import React, { useMemo, useState } from 'react';
-import { CheckCircle2, ExternalLink, Search, ShieldAlert, Wrench } from 'lucide-react';
-import { DriverScanResult } from '../types/ipc';
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Download,
+  ExternalLink,
+  Play,
+  RefreshCw,
+  Search,
+  Wrench
+} from 'lucide-react';
+import { DriverScanResult, VendorDriverPortal, WindowsUpdateStatus } from '../types/ipc';
 
 interface DriversViewProps {
   driverScan: DriverScanResult | null;
+  wuStatus: WindowsUpdateStatus | null;
+  wuLoading: boolean;
+  isScanning: boolean;
+  isExecuting: boolean;
+  onScanDrivers: () => void;
+  onInstallPortalApp: (portal: VendorDriverPortal) => void;
 }
 
-export function DriversView({ driverScan }: DriversViewProps) {
+export function DriversView({
+  driverScan,
+  wuStatus,
+  wuLoading,
+  isScanning,
+  isExecuting,
+  onScanDrivers,
+  onInstallPortalApp
+}: DriversViewProps) {
   const [query, setQuery] = useState('');
 
   const filteredDrivers = useMemo(() => {
@@ -23,7 +46,7 @@ export function DriversView({ driverScan }: DriversViewProps) {
   }, [driverScan, query]);
 
   return (
-    <div className="space-y-5 tab-page">
+    <div className="space-y-6 tab-page">
       <div className="glass-card p-6 flex flex-wrap items-center justify-between gap-4">
         <div>
           <h2 className="text-lg font-bold text-white flex items-center gap-2.5">
@@ -32,23 +55,30 @@ export function DriversView({ driverScan }: DriversViewProps) {
           </h2>
           <p className="text-xs text-slate-400 mt-1">
             Drivers instalados, dispositivos com erro e portais oficiais para o hardware detectado.
+            {driverScan?.checkedAt && (
+              <span className="ml-2 text-cyan-400 font-medium">
+                • Última busca: {driverScan.checkedAt}
+              </span>
+            )}
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
           <button
             type="button"
-            onClick={() => window.mwApi.openSystemUri('ms-settings:windowsupdate')}
-            className="px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs flex items-center gap-1.5"
+            onClick={onScanDrivers}
+            disabled={isScanning}
+            className="px-4 py-2.5 rounded-xl btn-cyan-gradient font-bold text-xs flex items-center gap-1.5 shadow-lg"
           >
-            Windows Update <ExternalLink className="w-3.5 h-3.5" />
+            <RefreshCw className={`w-3.5 h-3.5 ${isScanning ? 'animate-spin' : ''}`} />
+            {isScanning ? 'Procurando Drivers...' : 'Procurar Drivers'}
           </button>
           <button
             type="button"
-            onClick={() => window.mwApi.openSystemUri('ms-settings:windowsupdate-optionalupdates')}
-            className="px-4 py-2.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold text-xs flex items-center gap-1.5"
+            onClick={() => window.mwApi.openSystemUri('ms-settings:windowsupdate')}
+            className="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-cyan-300 border border-cyan-500/30 font-bold text-xs flex items-center gap-1.5"
           >
-            Drivers Opcionais <ExternalLink className="w-3.5 h-3.5" />
+            Windows Update <ExternalLink className="w-3.5 h-3.5" />
           </button>
           <button
             type="button"
@@ -60,46 +90,169 @@ export function DriversView({ driverScan }: DriversViewProps) {
         </div>
       </div>
 
-      {/* Device Manager PnP Alerts */}
-      <div className="glass-card p-5 space-y-3">
-        <h3 className="text-sm font-bold text-white flex items-center gap-2">
-          <ShieldAlert className="w-4 h-4 text-cyan-400" />
-          Dispositivos PnP
-        </h3>
-        {driverScan && driverScan.problemDevices.length > 0 ? (
-          <div className="space-y-2.5">
-            {driverScan.problemDevices.map((dev, i) => (
+      {/* Windows Update Status Card */}
+      <div className="glass-card p-6 space-y-4">
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <div
+              className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
+                (wuStatus?.pendingCount || 0) > 0 || wuStatus?.rebootRequired
+                  ? 'bg-amber-500/20 text-amber-400 border border-amber-500/30'
+                  : 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30'
+              }`}
+            >
+              {(wuStatus?.pendingCount || 0) > 0 || wuStatus?.rebootRequired ? (
+                <AlertTriangle className="w-5 h-5" />
+              ) : (
+                <CheckCircle2 className="w-5 h-5" />
+              )}
+            </div>
+            <div>
+              <h3 className="text-sm font-bold text-white">Atualizações do Windows (Windows Update)</h3>
+              <p className="text-xs text-slate-400">
+                {wuLoading
+                  ? 'Verificando atualizações pendentes...'
+                  : (wuStatus?.pendingCount || 0) > 0
+                  ? `${wuStatus?.pendingCount} atualização(ões) pendente(s)`
+                  : wuStatus?.rebootRequired
+                  ? 'Reinicialização pendente para concluir atualizações'
+                  : 'Sistema atualizado'}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => window.mwApi.openSystemUri('ms-settings:windowsupdate')}
+            className="px-3.5 py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/30 text-xs font-bold flex items-center gap-1.5 shrink-0"
+          >
+            Abrir Windows Update <ExternalLink className="w-3.5 h-3.5" />
+          </button>
+        </div>
+
+        {wuLoading ? (
+          <div className="p-3.5 rounded-xl bg-slate-950/60 border border-slate-800/80 text-xs text-slate-400 flex items-center gap-2">
+            <RefreshCw className="w-4 h-4 animate-spin text-cyan-400" />
+            <span>Buscando atualizações do Windows...</span>
+          </div>
+        ) : wuStatus && wuStatus.updates.length > 0 ? (
+          <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
+            {wuStatus.updates.map((u, idx) => (
               <div
-                key={i}
-                className="p-3.5 rounded-xl bg-rose-950/40 border border-rose-500/40 flex items-center justify-between"
+                key={idx}
+                className="p-3.5 rounded-xl bg-slate-950/80 border border-slate-800/80 flex items-center justify-between gap-3 text-xs"
               >
-                <div>
-                  <div className="text-xs font-bold text-rose-200">{dev.name || 'Dispositivo Desconhecido'}</div>
-                  <div className="text-[11px] text-rose-300/80 font-mono">
-                    {dev.deviceId} • Erro PnP: {dev.errorCode}
+                <div className="min-w-0">
+                  <div className="font-semibold text-slate-100 truncate">{u.title}</div>
+                  <div className="text-[11px] text-slate-400 font-mono mt-0.5">
+                    {u.kb || 'Windows Update'}
+                    {u.sizeMB > 0 ? ` • ${u.sizeMB} MB` : ''}
+                    {u.isMandatory ? ' • Obrigatória' : ''}
                   </div>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => window.mwApi.openSystemUri('devmgmt.msc')}
-                  className="px-3.5 py-1.5 rounded-lg bg-rose-500 text-white text-xs font-bold"
+                <span
+                  className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold shrink-0 ${
+                    u.isDriver
+                      ? 'bg-purple-500/20 text-purple-300 border border-purple-500/30'
+                      : 'bg-amber-500/20 text-amber-300 border border-amber-500/30'
+                  }`}
                 >
-                  Corrigir
-                </button>
+                  {u.isDriver ? 'Driver' : 'Windows'}
+                </span>
               </div>
             ))}
           </div>
         ) : (
-          <div className="p-3.5 rounded-xl bg-emerald-950/20 border border-emerald-500/30 text-emerald-300 text-xs flex items-center gap-2">
-            <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-            <span>Todos os dispositivos funcionando normalmente (Código 0).</span>
+          <div className="p-3.5 rounded-xl bg-emerald-950/20 border border-emerald-500/30 text-emerald-300 text-xs flex items-center justify-between gap-2">
+            <span className="flex items-center gap-2">
+              <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+              Nenhuma atualização do Windows pendente no momento.
+            </span>
+            <button
+              type="button"
+              onClick={() => window.mwApi.openSystemUri('ms-settings:windowsupdate-action')}
+              className="text-cyan-400 hover:underline font-semibold shrink-0"
+            >
+              Buscar no Windows
+            </button>
           </div>
         )}
       </div>
 
+      {/* Main Official Driver Suites & Portals (NVIDIA App, AMD Adrenalin, Intel DSA, OEM) */}
+      <div className="space-y-4">
+        <h3 className="text-sm font-bold text-white">
+          Drivers Principais & Portais Oficiais ({driverScan?.vendorPortals.length || 0})
+        </h3>
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+          {driverScan?.vendorPortals.map((vp) => (
+            <div key={vp.id} className="glass-card glass-card-interactive p-6 flex flex-col justify-between gap-4">
+              <div className="space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-cyan-400">{vp.component}</span>
+                  <div className="flex items-center gap-1.5">
+                    {vp.suiteInstalled && (
+                      <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 text-[10px] font-bold">
+                        App Instalado
+                      </span>
+                    )}
+                    <span className="px-2.5 py-0.5 rounded-full bg-slate-800 text-slate-200 text-[11px] font-bold">
+                      {vp.vendorName}
+                    </span>
+                  </div>
+                </div>
+                <h4 className="text-sm font-bold text-white">{vp.portalName}</h4>
+                <div className="text-[11px] text-slate-300 font-mono bg-slate-950/70 px-3 py-2 rounded-lg border border-slate-800/80 truncate">
+                  {vp.detectedHardware}
+                </div>
+                <p className="text-xs text-slate-400 leading-relaxed">{vp.recommendation}</p>
+              </div>
+
+              <div className="flex items-center gap-2.5 pt-2">
+                {vp.suiteInstalled && vp.suiteLaunchPath ? (
+                  <button
+                    type="button"
+                    onClick={() => window.mwApi.openSystemUri(vp.suiteLaunchPath!)}
+                    className="flex-1 py-2.5 px-3.5 rounded-xl btn-cyan-gradient font-bold text-xs flex items-center justify-center gap-1.5"
+                  >
+                    <Play className="w-3.5 h-3.5 fill-current" /> Abrir App
+                  </button>
+                ) : vp.wingetId ? (
+                  <button
+                    type="button"
+                    disabled={isExecuting}
+                    onClick={() => onInstallPortalApp(vp)}
+                    className="flex-1 py-2.5 px-3.5 rounded-xl btn-cyan-gradient font-bold text-xs flex items-center justify-center gap-1.5"
+                  >
+                    <Download className="w-3.5 h-3.5" /> Instalar App
+                  </button>
+                ) : vp.suiteUrl ? (
+                  <button
+                    type="button"
+                    onClick={() => window.mwApi.openSystemUri(vp.suiteUrl!)}
+                    className="flex-1 py-2.5 px-3.5 rounded-xl btn-cyan-gradient font-bold text-xs flex items-center justify-center gap-1.5"
+                  >
+                    <Download className="w-3.5 h-3.5" /> Baixar App
+                  </button>
+                ) : null}
+
+                <button
+                  type="button"
+                  onClick={() => window.mwApi.openSystemUri(vp.url)}
+                  className={`${
+                    vp.suiteInstalled || vp.wingetId || vp.suiteUrl ? 'px-3.5' : 'w-full px-3.5'
+                  } py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-cyan-300 border border-cyan-500/30 font-bold text-xs flex items-center justify-center gap-1.5 shrink-0`}
+                >
+                  Site Oficial <ExternalLink className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+
       {/* Installed Hardware Drivers Table */}
       <div className="glass-card overflow-hidden">
-        <div className="px-5 py-3.5 border-b border-slate-800 flex flex-wrap items-center justify-between gap-3">
+        <div className="px-6 py-4 border-b border-slate-800 flex flex-wrap items-center justify-between gap-3">
           <span className="text-xs font-bold text-slate-200">
             Drivers de Hardware Instalados ({filteredDrivers.length})
           </span>
@@ -120,7 +273,7 @@ export function DriversView({ driverScan }: DriversViewProps) {
         ) : (
           <div className="divide-y max-h-80 overflow-y-auto">
             {filteredDrivers.map((drv, idx) => (
-              <div key={idx} className="px-5 py-3 flex items-center justify-between gap-4 text-xs">
+              <div key={idx} className="px-6 py-3.5 flex items-center justify-between gap-4 text-xs">
                 <div className="min-w-0">
                   <div className="font-bold text-white truncate">{drv.deviceName}</div>
                   <div className="text-[11px] text-slate-400">{drv.manufacturer}</div>
@@ -140,39 +293,6 @@ export function DriversView({ driverScan }: DriversViewProps) {
             ))}
           </div>
         )}
-      </div>
-
-      {/* Dynamic Vendor Portals */}
-      <div className="space-y-3">
-        <h3 className="text-sm font-bold text-white">
-          Portais Oficiais Detectados ({driverScan?.vendorPortals.length || 0})
-        </h3>
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {driverScan?.vendorPortals.map((vp) => (
-            <div key={vp.id} className="glass-card glass-card-interactive p-5 flex flex-col justify-between gap-3">
-              <div>
-                <div className="flex items-center justify-between">
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-cyan-400">{vp.component}</span>
-                  <span className="px-2.5 py-0.5 rounded-full bg-slate-800 text-slate-200 text-[11px] font-bold">
-                    {vp.vendorName}
-                  </span>
-                </div>
-                <h4 className="text-sm font-bold text-white mt-1.5">{vp.portalName}</h4>
-                <div className="text-[11px] text-slate-300 mt-1.5 font-mono bg-slate-950/70 px-2.5 py-1.5 rounded-lg border border-slate-800/80 truncate">
-                  {vp.detectedHardware}
-                </div>
-              </div>
-
-              <button
-                type="button"
-                onClick={() => window.mwApi.openSystemUri(vp.url)}
-                className="w-full py-2 px-3 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold text-xs flex items-center justify-center gap-1.5"
-              >
-                Baixar Driver Oficial <ExternalLink className="w-3.5 h-3.5" />
-              </button>
-            </div>
-          ))}
-        </div>
       </div>
     </div>
   );

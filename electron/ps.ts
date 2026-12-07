@@ -7,7 +7,8 @@ import { TaskProgressEvent } from '../src/types/ipc';
  * Enforces a hard timeout that kills the child process to prevent zombie processes.
  */
 export function runPowerShell(script: string, timeoutMs = 45000): Promise<string> {
-  const encoded = Buffer.from(script, 'utf16le').toString('base64');
+  const utf8Script = `[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; $OutputEncoding = [System.Text.Encoding]::UTF8;\n${script}`;
+  const encoded = Buffer.from(utf8Script, 'utf16le').toString('base64');
 
   return new Promise((resolve, reject) => {
     const child = spawn(
@@ -16,8 +17,8 @@ export function runPowerShell(script: string, timeoutMs = 45000): Promise<string
       { windowsHide: true }
     );
 
-    let stdout = '';
-    let stderr = '';
+    const stdoutChunks: Buffer[] = [];
+    const stderrChunks: Buffer[] = [];
     let settled = false;
 
     const timer = setTimeout(() => {
@@ -32,11 +33,11 @@ export function runPowerShell(script: string, timeoutMs = 45000): Promise<string
     }, timeoutMs);
 
     child.stdout.on('data', (chunk: Buffer) => {
-      stdout += chunk.toString('utf8');
+      stdoutChunks.push(chunk);
     });
 
     child.stderr.on('data', (chunk: Buffer) => {
-      stderr += chunk.toString('utf8');
+      stderrChunks.push(chunk);
     });
 
     child.on('error', (err: Error) => {
@@ -50,8 +51,8 @@ export function runPowerShell(script: string, timeoutMs = 45000): Promise<string
       if (settled) return;
       settled = true;
       clearTimeout(timer);
-      const out = stdout.trim();
-      const err = stderr.trim();
+      const out = Buffer.concat(stdoutChunks).toString('utf8').replace(/^\uFEFF/, '').trim();
+      const err = Buffer.concat(stderrChunks).toString('utf8').replace(/^\uFEFF/, '').trim();
       if (code !== 0 && !out) {
         reject(new Error(err || `PowerShell exited with code ${code}`));
       } else {

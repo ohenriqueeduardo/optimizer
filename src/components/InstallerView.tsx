@@ -1,5 +1,5 @@
-import React, { useMemo, useState } from 'react';
-import { CheckSquare, Download, ExternalLink, Search, Square } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { CheckSquare, ChevronDown, Download, ExternalLink, Filter, Search, Square } from 'lucide-react';
 import { INSTALLABLE_APPS } from '../data/catalog';
 
 interface InstallerViewProps {
@@ -15,10 +15,16 @@ const CATEGORIES = [
   'Todas',
   'Navegadores & Comunicação',
   'Desenvolvimento',
+  'Runtimes (.NET / Java / VC++)',
   'Monitoramento de Hardware',
   'Produtividade & Office',
+  'Utilitários & Downloads',
+  'Segurança & Senhas',
+  'Mídia & Codecs',
   'Design & Edição',
-  'Jogos'
+  'Impressão 3D',
+  'Jogos',
+  'IA & Outros'
 ];
 
 export function InstallerView({
@@ -30,7 +36,32 @@ export function InstallerView({
   onInstallSelected
 }: InstallerViewProps) {
   const [categoryFilter, setCategoryFilter] = useState('Todas');
+  const [filterOpen, setFilterOpen] = useState(false);
+  const filterRef = useRef<HTMLDivElement>(null);
   const [query, setQuery] = useState('');
+
+  useEffect(() => {
+    if (!filterOpen) return;
+    const handleClickOutside = (e: MouseEvent) => {
+      if (filterRef.current && !filterRef.current.contains(e.target as Node)) {
+        setFilterOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, [filterOpen]);
+
+  const categoryCounts = useMemo(
+    () =>
+      CATEGORIES.map((cat) => ({
+        name: cat,
+        count:
+          cat === 'Todas'
+            ? INSTALLABLE_APPS.length
+            : INSTALLABLE_APPS.filter((a) => a.category === cat).length
+      })),
+    []
+  );
 
   const filteredApps = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -41,14 +72,15 @@ export function InstallerView({
       return (
         a.name.toLowerCase().includes(q) ||
         a.description.toLowerCase().includes(q) ||
-        a.wingetId.toLowerCase().includes(q)
+        a.wingetId.toLowerCase().includes(q) ||
+        a.category.toLowerCase().includes(q)
       );
-    });
+    }).sort((a, b) => a.name.localeCompare(b.name, 'pt-BR', { sensitivity: 'base' }));
   }, [categoryFilter, query]);
 
   return (
     <div className="space-y-5 tab-page">
-      <div className="glass-card p-6 flex flex-wrap items-center justify-between gap-4">
+      <div className="glass-card p-6 flex flex-wrap items-center justify-between gap-4" style={{ position: 'relative', zIndex: 30 }}>
         <div>
           <h2 className="text-lg font-bold text-white flex items-center gap-2.5">
             <Download className="w-5 h-5 text-cyan-400" />
@@ -56,6 +88,9 @@ export function InstallerView({
           </h2>
           <p className="text-xs text-slate-400 mt-1">
             Instalação silenciosa via Winget com fallback automático para o site oficial.
+            {categoryFilter !== 'Todas' && (
+              <span className="ml-2 text-cyan-400 font-semibold">• Filtro: {categoryFilter}</span>
+            )}
           </p>
         </div>
 
@@ -89,30 +124,56 @@ export function InstallerView({
             type="button"
             onClick={onInstallSelected}
             disabled={isExecuting || selectedIds.length === 0}
-            className="px-5 py-2.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold text-xs flex items-center gap-2 shadow-lg"
+            className="px-5 py-2.5 rounded-xl btn-cyan-gradient font-bold text-xs flex items-center gap-2 shadow-lg"
           >
             <Download className="w-4 h-4" />
             Instalar Selecionados ({selectedIds.length})
           </button>
-        </div>
-      </div>
 
-      {/* Category Filter Pills */}
-      <div className="flex flex-wrap gap-2">
-        {CATEGORIES.map((cat) => (
-          <button
-            key={cat}
-            type="button"
-            onClick={() => setCategoryFilter(cat)}
-            className={`px-3.5 py-2 rounded-xl text-xs font-bold ${
-              categoryFilter === cat
-                ? 'bg-cyan-500 text-slate-950 shadow-lg'
-                : 'bg-slate-900/80 border border-slate-800 text-slate-300 hover:bg-slate-800'
-            }`}
-          >
-            {cat}
-          </button>
-        ))}
+          <div className="relative" ref={filterRef}>
+            <button
+              type="button"
+              onClick={() => setFilterOpen((v) => !v)}
+              className={`px-3.5 py-2.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 border ${
+                categoryFilter !== 'Todas'
+                  ? 'bg-cyan-500/20 border-cyan-500/40 text-cyan-300'
+                  : 'bg-slate-800 hover:bg-slate-700 text-slate-200 border-slate-700/60'
+              }`}
+            >
+              <Filter className="w-3.5 h-3.5 text-cyan-400" />
+              <span>{categoryFilter === 'Todas' ? 'Filtrar: Geral' : categoryFilter}</span>
+              <ChevronDown
+                className="w-3.5 h-3.5"
+                style={{
+                  transform: filterOpen ? 'rotate(180deg)' : 'rotate(0deg)',
+                  transition: 'transform 0.18s ease'
+                }}
+              />
+            </button>
+
+            {filterOpen && (
+              <div className="filter-dropdown-menu">
+                {categoryCounts.map((cat) => {
+                  const active = categoryFilter === cat.name;
+                  return (
+                    <button
+                      key={cat.name}
+                      type="button"
+                      onClick={() => {
+                        setCategoryFilter(cat.name);
+                        setFilterOpen(false);
+                      }}
+                      className={`filter-dropdown-item ${active ? 'active' : ''}`}
+                    >
+                      <span className="truncate">{cat.name === 'Todas' ? 'Geral (Todos)' : cat.name}</span>
+                      <span className="text-[11px] text-slate-400 ml-2 shrink-0">{cat.count}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </div>
       </div>
 
       {/* Grid of Apps */}
@@ -148,7 +209,7 @@ export function InstallerView({
               </div>
 
               <div className="mt-4 pt-3 border-t border-slate-800/80 flex items-center justify-between text-[11px] text-slate-500">
-                <span className="font-mono truncate">{app.wingetId}</span>
+                <span className="font-mono truncate">{app.wingetId || 'Site Oficial'}</span>
                 <button
                   type="button"
                   onClick={(e) => {

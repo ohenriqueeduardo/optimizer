@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { CheckSquare, ExternalLink, Play, RefreshCw, Search, Square, Store, Zap } from 'lucide-react';
+import { CheckSquare, Play, RefreshCw, Search, Square, Zap } from 'lucide-react';
 import { UpgradableApp } from '../types/ipc';
 
 interface UpdaterViewProps {
@@ -7,8 +7,6 @@ interface UpdaterViewProps {
   selectedUpgradeIds: string[];
   scanningUpgrades: boolean;
   isExecuting: boolean;
-  includeMsStoreTrigger: boolean;
-  onToggleMsStore: (checked: boolean) => void;
   onScanUpgradableApps: () => void;
   onToggleId: (id: string) => void;
   onSelectAll: () => void;
@@ -22,8 +20,6 @@ export function UpdaterView({
   selectedUpgradeIds,
   scanningUpgrades,
   isExecuting,
-  includeMsStoreTrigger,
-  onToggleMsStore,
   onScanUpgradableApps,
   onToggleId,
   onSelectAll,
@@ -46,11 +42,11 @@ export function UpdaterView({
       <div className="glass-card p-6 flex flex-wrap items-center justify-between gap-4">
         <div>
           <h2 className="text-lg font-bold text-white flex items-center gap-2.5">
-            <RefreshCw className="w-5 h-5 text-emerald-400" />
+            <RefreshCw className="w-5 h-5 text-cyan-400" />
             Atualizador Universal de Aplicativos
           </h2>
           <p className="text-xs text-slate-400 mt-1">
-            Atualiza programas via Winget (<code>--include-unknown</code>) e Microsoft Store.
+            Atualiza programas via Winget e Microsoft Store.
           </p>
         </div>
 
@@ -77,65 +73,10 @@ export function UpdaterView({
             type="button"
             onClick={onUpgradeAll}
             disabled={isExecuting}
-            className="px-5 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold flex items-center gap-2 shadow-lg"
+            className="px-5 py-2.5 rounded-xl btn-cyan-gradient text-xs font-bold flex items-center gap-2 shadow-lg"
           >
             <Zap className="w-4 h-4" />
             Atualizar TUDO Automaticamente
-          </button>
-        </div>
-      </div>
-
-      {/* Multi-channel triggers */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <div className="glass-card p-4 flex items-center justify-between">
-          <div>
-            <div className="text-xs font-bold text-white">1. Repositório Winget & MSStore</div>
-            <div className="text-[11px] text-slate-400">
-              Atualiza todos os apps Win32, .MSI, .EXE e Store listados
-            </div>
-          </div>
-          <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 text-xs font-bold">
-            Ativo
-          </span>
-        </div>
-
-        <div className="glass-card p-4 flex items-center justify-between">
-          <div>
-            <div className="text-xs font-bold text-white">2. Motor Nativo Microsoft Store (MDM CIM)</div>
-            <div className="text-[11px] text-slate-400">
-              Força a Microsoft Store a buscar e baixar updates de apps UWP
-            </div>
-          </div>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => window.mwApi.openSystemUri('ms-windows-store://downloadsandupdates')}
-              className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-cyan-300 text-xs font-semibold flex items-center gap-1"
-            >
-              Loja <Store className="w-3 h-3" />
-            </button>
-            <input
-              type="checkbox"
-              checked={includeMsStoreTrigger}
-              onChange={(e) => onToggleMsStore(e.target.checked)}
-              className="w-4 h-4 accent-cyan-500 cursor-pointer"
-            />
-          </div>
-        </div>
-
-        <div className="glass-card p-4 flex items-center justify-between">
-          <div>
-            <div className="text-xs font-bold text-white">3. Windows Update & Runtimes (.NET/VC++)</div>
-            <div className="text-[11px] text-slate-400">
-              Verifica pacotes da Microsoft e componentes do sistema
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={() => window.mwApi.openSystemUri('ms-settings:windowsupdate')}
-            className="px-3 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-cyan-300 text-xs font-semibold flex items-center gap-1"
-          >
-            Abrir <ExternalLink className="w-3 h-3" />
           </button>
         </div>
       </div>

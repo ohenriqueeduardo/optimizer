@@ -61,7 +61,7 @@ function runWingetCommand(
 export async function scanUpgradableApps(): Promise<UpgradableApp[]> {
   try {
     const { stdout } = await runWingetCommand(
-      ['upgrade', '--include-unknown', '--accept-source-agreements'],
+      ['upgrade', '--accept-source-agreements'],
       45000
     );
 
@@ -79,6 +79,9 @@ export async function scanUpgradableApps(): Promise<UpgradableApp[]> {
       if (
         line.includes('atualizações disponíveis') ||
         line.includes('upgrades available') ||
+        line.includes('não podem ser determinados') ||
+        line.includes('cannot be determined') ||
+        line.includes('--include-unknown') ||
         line.startsWith('-')
       ) {
         continue;
@@ -86,13 +89,23 @@ export async function scanUpgradableApps(): Promise<UpgradableApp[]> {
 
       const parts = line.split(/\s{2,}/);
       if (parts.length >= 4) {
-        apps.push({
-          name: parts[0],
-          id: parts[1],
-          currentVersion: parts[2],
-          availableVersion: parts[3],
-          source: parts[4] || 'winget'
-        });
+        const currentVersion = parts[2];
+        const availableVersion = parts[3];
+        const source = parts[4] || 'winget';
+        if (
+          currentVersion !== 'Unknown' &&
+          availableVersion !== 'Unknown' &&
+          currentVersion !== availableVersion &&
+          source !== 'msstore'
+        ) {
+          apps.push({
+            name: parts[0],
+            id: parts[1],
+            currentVersion,
+            availableVersion,
+            source
+          });
+        }
         continue;
       }
 
@@ -103,7 +116,13 @@ export async function scanUpgradableApps(): Promise<UpgradableApp[]> {
         const currentVersion = tokens[tokens.length - 3];
         const id = tokens[tokens.length - 4];
         const name = tokens.slice(0, tokens.length - 4).join(' ') || id;
-        if (id.includes('.') || source === 'winget' || source === 'msstore') {
+        if (
+          id.includes('.') &&
+          source === 'winget' &&
+          currentVersion !== 'Unknown' &&
+          availableVersion !== 'Unknown' &&
+          currentVersion !== availableVersion
+        ) {
           apps.push({ name, id, currentVersion, availableVersion, source });
         }
       }
@@ -138,7 +157,6 @@ export async function upgradeApps(
               '--id',
               appId,
               '-e',
-              '--include-unknown',
               '--accept-package-agreements',
               '--accept-source-agreements',
               '--silent'
@@ -165,7 +183,6 @@ export async function upgradeApps(
           [
             'upgrade',
             '--all',
-            '--include-unknown',
             '--accept-package-agreements',
             '--accept-source-agreements',
             '--silent'
@@ -187,12 +204,46 @@ export async function upgradeApps(
 
   if (options.msStore) {
     steps.push({
-      title: 'Acionando verificação de atualizações da Microsoft Store (CIM ScanMethod)...',
-      run: async () => {
-        await runPowerShell(
-          `Get-CimInstance -Namespace "Root\\cimv2\\mdm\\dmmap" -ClassName "MDM_EnterpriseModernAppManagement_AppManagement01" -ErrorAction SilentlyContinue | Invoke-CimMethod -MethodName UpdateScanMethod -ErrorAction SilentlyContinue | Out-Null`,
-          30000
-        ).catch(() => undefined);
+      title: 'Abrindo Microsoft Store (Downloads) e verificando atualizações...',
+      run: async (stepIndex, totalSteps) => {
+        const storeScript = `
+          $ErrorActionPreference = 'SilentlyContinue'
+          Start-Process "ms-windows-store://downloadsandupdates"
+          Get-CimInstance -Namespace "Root\\cimv2\\mdm\\dmmap" -ClassName "MDM_EnterpriseModernAppManagement_AppManagement01" |
+            Invoke-CimMethod -MethodName UpdateScanMethod | Out-Null
+          Start-Sleep -Seconds 6
+
+          $proc = Get-Process -Name "WinStore.App"
+          if (-not $proc) {
+            Write-Output "REOPENED"
+            Start-Process "ms-windows-store://downloadsandupdates"
+            Get-CimInstance -Namespace "Root\\cimv2\\mdm\\dmmap" -ClassName "MDM_EnterpriseModernAppManagement_AppManagement01" |
+              Invoke-CimMethod -MethodName UpdateScanMethod | Out-Null
+            Start-Sleep -Seconds 4
+          } else {
+            Write-Output "ACTIVE"
+          }
+        `;
+        const out = await runPowerShell(storeScript, 30000).catch(() => '');
+        if (out.includes('REOPENED')) {
+          sendProgress(win, {
+            jobId,
+            stepIndex,
+            totalSteps,
+            currentTitle: 'Microsoft Store reaberta para verificação final',
+            logLine: '  ↻ Microsoft Store fechou sozinha; reaberta em Downloads para confirmar atualizações.',
+            status: 'running'
+          });
+        } else {
+          sendProgress(win, {
+            jobId,
+            stepIndex,
+            totalSteps,
+            currentTitle: 'Verificação da Microsoft Store concluída',
+            logLine: '  ✔ Microsoft Store aberta em Downloads e atualização automática disparada.',
+            status: 'running'
+          });
+        }
       }
     });
   }
@@ -239,9 +290,22 @@ export async function installApps(
       stepIndex,
       totalSteps: total,
       currentTitle: `Instalando ${item.name}...`,
-      logLine: `[${stepIndex}/${total}] Instalando ${item.name} (${item.wingetId})...`,
+      logLine: `[${stepIndex}/${total}] Instalando ${item.name} (${item.wingetId || 'Site Oficial'})...`,
       status: 'running'
     });
+
+    if (!item.wingetId) {
+      sendProgress(win, {
+        jobId,
+        stepIndex,
+        totalSteps: total,
+        currentTitle: `Abrindo site oficial para ${item.name}`,
+        logLine: `  ℹ ${item.name} não possui pacote no Winget. Abrindo página oficial atualizada: ${item.fallbackUrl}`,
+        status: 'running'
+      });
+      await shell.openExternal(item.fallbackUrl).catch(() => undefined);
+      continue;
+    }
 
     const args = ['install', '--id', item.wingetId, '-e', '--accept-source-agreements', '--accept-package-agreements'];
     if (item.silent) args.push('--silent');

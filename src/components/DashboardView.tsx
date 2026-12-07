@@ -16,6 +16,7 @@ import {
 import { DriverScanResult, LiveMetrics, SystemInfo, WindowsUpdateStatus } from '../types/ipc';
 import { DEEP_OPTIMIZATION_TASKS, INSTALLABLE_APPS, WEEKLY_OPTIMIZATION_TASKS } from '../data/catalog';
 import { TabKey } from './Sidebar';
+import { HqTechLogo } from './HqTechLogo';
 
 interface DashboardViewProps {
   sysInfo: SystemInfo | null;
@@ -23,13 +24,13 @@ interface DashboardViewProps {
   wuStatus: WindowsUpdateStatus | null;
   wuLoading: boolean;
   driverScan: DriverScanResult | null;
+  driverLoading: boolean;
   hasWindowsUpdates: boolean;
-  selectedWeeklyCount: number;
-  selectedDeepCount: number;
   isExecuting: boolean;
   onNavigate: (tab: TabKey) => void;
   onRunOptimization: (mode: 'weekly' | 'deep') => void;
   onRunUpgradeAll: () => void;
+  onScanDrivers: () => void;
 }
 
 export function DashboardView({
@@ -38,13 +39,13 @@ export function DashboardView({
   wuStatus,
   wuLoading,
   driverScan,
+  driverLoading,
   hasWindowsUpdates,
-  selectedWeeklyCount,
-  selectedDeepCount,
   isExecuting,
   onNavigate,
   onRunOptimization,
-  onRunUpgradeAll
+  onRunUpgradeAll,
+  onScanDrivers
 }: DashboardViewProps) {
   const cpuPercent = liveMetrics?.cpuUsagePercent ?? 0;
   const gpuPercent = liveMetrics?.gpuUsagePercent ?? 0;
@@ -58,60 +59,32 @@ export function DashboardView({
       : 0;
 
   return (
-    <div className="space-y-5 tab-page">
+    <div className="h-full flex flex-col gap-4 tab-page">
       {/* Compact Hero Bar */}
-      <div className="hero-banner p-6 flex flex-col lg:flex-row items-center justify-between gap-4">
-        <div className="space-y-1.5 text-center lg:text-left">
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-cyan-500/15 border border-cyan-500/30 text-cyan-300 text-xs font-semibold">
-            <Sparkles className="w-3.5 h-3.5" />
-            <span>
-              {sysInfo?.computerManufacturer} {sysInfo?.computerModel} • {sysInfo?.motherboard.manufacturer}{' '}
-              {sysInfo?.motherboard.product}
-            </span>
-          </div>
-          <h2 className="text-2xl font-extrabold text-white tracking-tight">MW Control Center</h2>
-        </div>
-
-        <div className="flex flex-wrap items-center justify-center gap-3 shrink-0">
-          <button
-            type="button"
-            onClick={() => onRunOptimization('weekly')}
-            disabled={isExecuting}
-            className="px-5 py-3 rounded-2xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold text-xs flex items-center gap-2 shadow-lg"
-          >
-            <Play className="w-4 h-4 fill-current" />
-            Otimização Semanal
-          </button>
-          <button
-            type="button"
-            onClick={onRunUpgradeAll}
-            disabled={isExecuting}
-            className="px-5 py-3 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs flex items-center gap-2 shadow-lg"
-          >
-            <RefreshCw className="w-4 h-4" />
-            Atualizar Todos os Apps
-          </button>
+      <div className="hero-banner px-6 py-4 flex items-center justify-between gap-4 shrink-0">
+        <div className="flex items-center gap-4">
+          <HqTechLogo height={36} />
+          <span className="text-slate-600">|</span>
+          <h2 className="text-2xl font-extrabold text-white tracking-tight font-display">Control Center</h2>
         </div>
       </div>
 
       {/* 4 Live Hardware Sensor Cards (CPU, GPU, RAM, SSD) */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 shrink-0">
         {/* CPU Live Sensor */}
-        <div className="glass-card glass-card-interactive p-5 flex flex-col justify-between">
-          <div className="flex items-center justify-between mb-2">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+        <div className="glass-card glass-card-interactive p-4 flex flex-col justify-between gap-2.5">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-bold uppercase tracking-wider text-slate-400">
               CPU ({sysInfo?.cpuVendor || 'CPU'})
             </span>
-            <div className="w-9 h-9 rounded-xl bg-cyan-500/15 border border-cyan-500/30 flex items-center justify-center text-cyan-400">
-              <Cpu className="w-5 h-5" />
+            <div className="w-8 h-8 rounded-xl bg-cyan-500/15 border border-cyan-500/30 flex items-center justify-center text-cyan-400">
+              <Cpu className="w-4 h-4" />
             </div>
           </div>
           <div>
-            <div className="flex items-end justify-between">
-              <span className="font-extrabold text-xl text-white">{cpuPercent}%</span>
-              <span className="text-[11px] text-slate-400 truncate max-w-[160px]" title={sysInfo?.cpuName}>
-                {sysInfo?.cpuName || 'Processador'}
-              </span>
+            <div className="font-extrabold text-xl text-white tabular-nums">{cpuPercent}%</div>
+            <div className="text-xs text-slate-400 truncate mt-0.5" title={sysInfo?.cpuName}>
+              {sysInfo?.cpuName || 'Processador'}
             </div>
             <div className="w-full h-2 rounded-full bg-slate-800 mt-2.5 overflow-hidden">
               <div
@@ -123,55 +96,48 @@ export function DashboardView({
         </div>
 
         {/* GPU Live Sensor */}
-        <div className="glass-card glass-card-interactive p-5 flex flex-col justify-between">
-          <div className="flex items-center justify-between mb-2">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+        <div className="glass-card glass-card-interactive p-4 flex flex-col justify-between gap-2.5">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-bold uppercase tracking-wider text-slate-400">
               GPU ({sysInfo?.gpuList[0]?.vendor || 'GPU'})
             </span>
-            <div className="w-9 h-9 rounded-xl bg-purple-500/15 border border-purple-500/30 flex items-center justify-center text-purple-400">
-              <Sparkles className="w-5 h-5" />
+            <div className="w-8 h-8 rounded-xl bg-cyan-500/15 border border-cyan-500/30 flex items-center justify-center text-cyan-400">
+              <Sparkles className="w-4 h-4" />
             </div>
           </div>
           <div>
-            <div className="flex items-end justify-between">
-              <span className="font-extrabold text-xl text-white">{gpuPercent}%</span>
-              <span
-                className="text-[11px] text-slate-400 truncate max-w-[160px]"
-                title={sysInfo?.gpuList[0]?.name}
-              >
-                {sysInfo?.gpuList[0]?.name || 'GPU Integrada'}
-              </span>
+            <div className="font-extrabold text-xl text-white tabular-nums">{gpuPercent}%</div>
+            <div
+              className="text-xs text-slate-400 truncate mt-0.5"
+              title={sysInfo?.gpuList[0]?.name}
+            >
+              {sysInfo?.gpuList[0]?.name || 'GPU Integrada'}
             </div>
             <div className="w-full h-2 rounded-full bg-slate-800 mt-2.5 overflow-hidden">
               <div
-                className="h-full transition-all"
-                style={{
-                  width: `${gpuPercent}%`,
-                  background: 'linear-gradient(90deg, #a855f7, #6366f1)'
-                }}
+                className="h-full bg-gradient-to-r from-cyan-500 to-blue-500 transition-all"
+                style={{ width: `${gpuPercent}%` }}
               />
             </div>
           </div>
         </div>
 
         {/* RAM Live Sensor */}
-        <div className="glass-card glass-card-interactive p-5 flex flex-col justify-between">
-          <div className="flex items-center justify-between mb-2">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Memória RAM</span>
-            <div className="w-9 h-9 rounded-xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-400">
-              <MemoryStick className="w-5 h-5" />
+        <div className="glass-card glass-card-interactive p-4 flex flex-col justify-between gap-2.5">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-bold uppercase tracking-wider text-slate-400">Memória RAM</span>
+            <div className="w-8 h-8 rounded-xl bg-cyan-500/15 border border-cyan-500/30 flex items-center justify-center text-cyan-400">
+              <MemoryStick className="w-4 h-4" />
             </div>
           </div>
           <div>
-            <div className="flex items-end justify-between">
-              <span className="font-extrabold text-xl text-white">{ramPercent}%</span>
-              <span className="text-[11px] text-slate-400">
-                {freeRamGB} / {totalRamGB} GB livres
-              </span>
+            <div className="font-extrabold text-xl text-white tabular-nums">{ramPercent}%</div>
+            <div className="text-xs text-slate-400 mt-0.5">
+              {freeRamGB} / {totalRamGB} GB livres
             </div>
             <div className="w-full h-2 rounded-full bg-slate-800 mt-2.5 overflow-hidden">
               <div
-                className="h-full bg-gradient-to-r from-emerald-500 to-cyan-500 transition-all"
+                className="h-full bg-gradient-to-r from-cyan-500 to-blue-500 transition-all"
                 style={{ width: `${ramPercent}%` }}
               />
             </div>
@@ -179,19 +145,17 @@ export function DashboardView({
         </div>
 
         {/* SSD Storage Card */}
-        <div className="glass-card glass-card-interactive p-5 flex flex-col justify-between">
-          <div className="flex items-center justify-between mb-2">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Disco (C:)</span>
-            <div className="w-9 h-9 rounded-xl bg-blue-500/15 border border-cyan-500/30 flex items-center justify-center text-blue-400">
-              <HardDrive className="w-5 h-5" />
+        <div className="glass-card glass-card-interactive p-4 flex flex-col justify-between gap-2.5">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-bold uppercase tracking-wider text-slate-400">Disco (C:)</span>
+            <div className="w-8 h-8 rounded-xl bg-cyan-500/15 border border-cyan-500/30 flex items-center justify-center text-cyan-400">
+              <HardDrive className="w-4 h-4" />
             </div>
           </div>
           <div>
-            <div className="flex items-end justify-between">
-              <span className="font-extrabold text-xl text-white">{sysInfo?.diskFreeGB} GB</span>
-              <span className="text-[11px] text-slate-400">
-                livres de {sysInfo?.diskTotalGB} GB ({diskUsedPercent}%)
-              </span>
+            <div className="font-extrabold text-xl text-white tabular-nums">{sysInfo?.diskFreeGB} GB</div>
+            <div className="text-xs text-slate-400 mt-0.5">
+              livres de {sysInfo?.diskTotalGB} GB ({diskUsedPercent}%)
             </div>
             <div className="w-full h-2 rounded-full bg-slate-800 mt-2.5 overflow-hidden">
               <div
@@ -204,104 +168,90 @@ export function DashboardView({
       </div>
 
       {/* 3 Core Action Cards */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
-        <div className="glass-card glass-card-interactive p-6 border-cyan-500/30 hover:border-cyan-500/50 flex flex-col justify-between">
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 shrink-0">
+        <div className="glass-card glass-card-interactive p-5 border-cyan-500/30 hover:border-cyan-500/50 flex flex-col justify-between">
           <div>
-            <div className="flex items-center justify-between mb-3">
+            <div className="flex items-center justify-between mb-2.5">
               <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-cyan-500/15 border border-cyan-500/30 text-cyan-300 text-xs font-bold">
                 <CalendarClock className="w-3.5 h-3.5" /> Modo 1 • Semanal
               </span>
-              <span className="text-xs font-semibold text-slate-400">
-                {selectedWeeklyCount}/{WEEKLY_OPTIMIZATION_TASKS.length} ativos
+              <span className="text-xs font-mono font-semibold text-slate-400">
+                {WEEKLY_OPTIMIZATION_TASKS.length} fixas
               </span>
             </div>
-            <h3 className="text-lg font-bold text-white">Manutenção Semanal</h3>
-            <p className="text-xs text-slate-400 mt-1.5">
+            <h3 className="text-base font-bold text-white tracking-tight">Manutenção Semanal</h3>
+            <p className="text-xs text-slate-300 mt-1.5 leading-relaxed">
               Limpeza de Temp, Prefetch, Windows Update, Store, DNS, TRIM SSD e RAM.
             </p>
           </div>
 
-          <div className="mt-5 flex items-center gap-2.5">
+          <div className="mt-4 flex items-center gap-2.5">
             <button
               type="button"
               onClick={() => onRunOptimization('weekly')}
               disabled={isExecuting}
-              className="flex-1 py-2.5 px-4 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold text-xs flex items-center justify-center gap-2 shadow-lg"
+              className="flex-1 py-2.5 px-4 rounded-xl btn-cyan-gradient font-bold text-xs flex items-center justify-center gap-2 shadow-lg"
             >
               <Play className="w-3.5 h-3.5 fill-current" /> Executar
-            </button>
-            <button
-              type="button"
-              onClick={() => onNavigate('weekly')}
-              className="py-2.5 px-3.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold"
-            >
-              Opções
             </button>
           </div>
         </div>
 
-        <div className="glass-card glass-card-interactive p-6 border-purple-500/30 hover:border-purple-500/50 flex flex-col justify-between">
+        <div className="glass-card glass-card-interactive p-5 border-cyan-500/30 hover:border-cyan-500/50 flex flex-col justify-between">
           <div>
-            <div className="flex items-center justify-between mb-3">
-              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-purple-500/15 border border-purple-500/30 text-purple-300 text-xs font-bold">
+            <div className="flex items-center justify-between mb-2.5">
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-cyan-500/15 border border-cyan-500/30 text-cyan-300 text-xs font-bold">
                 <Sliders className="w-3.5 h-3.5" /> Modo 2 • Longo Prazo
               </span>
-              <span className="text-xs font-semibold text-slate-400">
-                {selectedDeepCount}/{DEEP_OPTIMIZATION_TASKS.length} ativos
+              <span className="text-xs font-mono font-semibold text-slate-400">
+                {DEEP_OPTIMIZATION_TASKS.length} fixas
               </span>
             </div>
-            <h3 className="text-lg font-bold text-white">Otimização Profunda</h3>
-            <p className="text-xs text-slate-400 mt-1.5">
+            <h3 className="text-base font-bold text-white tracking-tight">Otimização Profunda</h3>
+            <p className="text-xs text-slate-300 mt-1.5 leading-relaxed">
               24 Políticas GPEdit, IA/Edge em 2º plano, Bloatware, HAGS e Xbox/TCUI protegidos.
             </p>
           </div>
 
-          <div className="mt-5 flex items-center gap-2.5">
+          <div className="mt-4 flex items-center gap-2.5">
             <button
               type="button"
               onClick={() => onRunOptimization('deep')}
               disabled={isExecuting}
-              className="flex-1 py-2.5 px-4 rounded-xl bg-purple-500 hover:bg-purple-400 text-white font-bold text-xs flex items-center justify-center gap-2 shadow-lg"
+              className="flex-1 py-2.5 px-4 rounded-xl btn-cyan-gradient font-bold text-xs flex items-center justify-center gap-2 shadow-lg"
             >
               <Play className="w-3.5 h-3.5 fill-current" /> Executar
-            </button>
-            <button
-              type="button"
-              onClick={() => onNavigate('deep')}
-              className="py-2.5 px-3.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold"
-            >
-              Opções
             </button>
           </div>
         </div>
 
-        <div className="glass-card glass-card-interactive p-6 border-emerald-500/30 hover:border-emerald-500/50 flex flex-col justify-between">
+        <div className="glass-card glass-card-interactive p-5 border-cyan-500/30 hover:border-cyan-500/50 flex flex-col justify-between">
           <div>
-            <div className="flex items-center justify-between mb-3">
-              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-xs font-bold">
+            <div className="flex items-center justify-between mb-2.5">
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-cyan-500/15 border border-cyan-500/30 text-cyan-300 text-xs font-bold">
                 <RefreshCw className="w-3.5 h-3.5" /> Apps & Programas
               </span>
-              <span className="text-xs font-semibold text-slate-400">{INSTALLABLE_APPS.length} no catálogo</span>
+              <span className="text-xs font-mono font-semibold text-slate-400">{INSTALLABLE_APPS.length} no catálogo</span>
             </div>
-            <h3 className="text-lg font-bold text-white">Atualizador & Instalador</h3>
-            <p className="text-xs text-slate-400 mt-1.5">
+            <h3 className="text-base font-bold text-white tracking-tight">Atualizador & Instalador</h3>
+            <p className="text-xs text-slate-300 mt-1.5 leading-relaxed">
               Atualiza via Winget + Microsoft Store ou instala sua suíte de {INSTALLABLE_APPS.length} programas.
             </p>
           </div>
 
-          <div className="mt-5 flex items-center gap-2.5">
+          <div className="mt-4 flex items-center gap-2.5">
             <button
               type="button"
               onClick={onRunUpgradeAll}
               disabled={isExecuting}
-              className="flex-1 py-2.5 px-4 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs flex items-center justify-center gap-2 shadow-lg"
+              className="flex-1 py-2.5 px-4 rounded-xl btn-cyan-gradient font-bold text-xs flex items-center justify-center gap-2 shadow-lg"
             >
               <RefreshCw className="w-3.5 h-3.5" /> Atualizar Tudo
             </button>
             <button
               type="button"
               onClick={() => onNavigate('installer')}
-              className="py-2.5 px-3.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold"
+              className="py-2.5 px-4 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold"
             >
               Instalar
             </button>
@@ -310,8 +260,8 @@ export function DashboardView({
       </div>
 
       {/* Bottom Row: Windows Update + Machine Drivers */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-        <div className="glass-card p-6 space-y-3.5">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 flex-1 min-h-0">
+        <div className="glass-card p-5 flex flex-col gap-3 min-h-0">
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-3">
               <div
@@ -345,7 +295,7 @@ export function DashboardView({
               <span>Verificando Windows Update...</span>
             </div>
           ) : wuStatus && wuStatus.updates.length > 0 ? (
-            <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
+            <div className="space-y-2 flex-1 min-h-0 overflow-y-auto pr-1">
               {wuStatus.updates.map((u, idx) => (
                 <div
                   key={idx}
@@ -384,7 +334,7 @@ export function DashboardView({
           )}
         </div>
 
-        <div className="glass-card p-6 space-y-3.5">
+        <div className="glass-card p-5 flex flex-col gap-3 min-h-0">
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-3">
               <div className="w-10 h-10 rounded-xl bg-cyan-500/15 border border-cyan-500/30 flex items-center justify-center text-cyan-400 shrink-0">
@@ -399,20 +349,32 @@ export function DashboardView({
                 </p>
               </div>
             </div>
-            <button
-              type="button"
-              onClick={() => onNavigate('drivers')}
-              className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold shrink-0"
-            >
-              Ver Drivers
-            </button>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={onScanDrivers}
+                disabled={driverLoading}
+                className="px-3 py-2 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/30 border border-cyan-500/30 text-cyan-300 text-xs font-bold flex items-center gap-1.5"
+                title="Procurar Drivers Agora"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${driverLoading ? 'animate-spin' : ''}`} />
+                {driverLoading ? 'Buscando...' : 'Procurar'}
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigate('drivers')}
+                className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold shrink-0"
+              >
+                Ver Drivers
+              </button>
+            </div>
           </div>
 
-          <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
+          <div className="space-y-2 flex-1 min-h-0 overflow-y-auto pr-1">
             {driverScan?.vendorPortals.map((vp) => (
               <div
                 key={vp.id}
-                className="p-3 rounded-xl bg-slate-950/80 border border-slate-800/80 flex items-center justify-between gap-3"
+                className="p-2.5 rounded-xl bg-slate-950/80 border border-slate-800/80 flex items-center justify-between gap-3"
               >
                 <div className="min-w-0">
                   <div className="text-xs font-bold text-white truncate">

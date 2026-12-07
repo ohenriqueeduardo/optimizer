@@ -1,4 +1,6 @@
-import esbuild from 'file:///E:/Backup%20-%20Windows%2011/GitHub/jarvis-os/node_modules/esbuild/lib/main.js';
+import * as esbuild from 'esbuild';
+import { build as viteBuild } from 'vite';
+import { spawnSync } from 'child_process';
 import path from 'path';
 import fs from 'fs';
 import { fileURLToPath } from 'url';
@@ -6,10 +8,9 @@ import { fileURLToPath } from 'url';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const rootDir = path.resolve(__dirname, '..');
-const sharedModules = 'E:/Backup - Windows 11/GitHub/jarvis-os/node_modules';
 
 async function build() {
-  console.log('[MW Build] Compiling Electron main & preload...');
+  console.log('[HQ Tech Build] Compiling Electron main & preload...');
   fs.mkdirSync(path.join(rootDir, 'dist-electron'), { recursive: true });
   fs.mkdirSync(path.join(rootDir, 'dist'), { recursive: true });
 
@@ -20,7 +21,6 @@ async function build() {
     platform: 'node',
     format: 'cjs',
     external: ['electron'],
-    nodePaths: [sharedModules],
     sourcemap: true,
   });
 
@@ -31,32 +31,32 @@ async function build() {
     platform: 'node',
     format: 'cjs',
     external: ['electron'],
-    nodePaths: [sharedModules],
     sourcemap: true,
   });
 
-  console.log('[MW Build] Compiling React Frontend...');
-  await esbuild.build({
-    entryPoints: [path.join(rootDir, 'src/main.tsx')],
-    outfile: path.join(rootDir, 'dist/app.js'),
-    bundle: true,
-    platform: 'browser',
-    format: 'esm',
-    jsx: 'automatic',
-    nodePaths: [sharedModules],
-    minify: true,
-    sourcemap: true,
-    loader: {
-      '.tsx': 'tsx',
-      '.ts': 'ts',
-      '.css': 'css'
+  console.log('[HQ Tech Build] Compiling React + Vite Frontend...');
+  await viteBuild({
+    configFile: path.join(rootDir, 'vite.config.ts'),
+    root: rootDir,
+  });
+
+  if (process.argv.includes('--package')) {
+    console.log('[HQ Tech Build] Packaging Windows Installer (.exe) via electron-builder...');
+    const builderBin = path.join(rootDir, 'node_modules', '.bin', 'electron-builder.cmd');
+    const res = spawnSync(builderBin, ['--win'], {
+      cwd: rootDir,
+      stdio: 'inherit',
+      shell: true,
+    });
+    if (res.status !== 0) {
+      process.exit(res.status || 1);
     }
-  });
+  }
 
-  console.log('[MW Build] Build completed successfully!');
+  console.log('[HQ Tech Build] Build completed successfully!');
 }
 
 build().catch((err) => {
-  console.error('[MW Build] Error:', err);
+  console.error('[HQ Tech Build] Error:', err);
   process.exit(1);
 });

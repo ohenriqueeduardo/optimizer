@@ -4,7 +4,9 @@ import {
   WindowsUpdateStatus,
   DriverScanResult,
   UpgradableApp,
-  TaskProgressEvent
+  TaskProgressEvent,
+  OptimizationComparisonState,
+  AppUpdateInfo
 } from '../src/types/ipc';
 
 contextBridge.exposeInMainWorld('mwApi', {
@@ -29,9 +31,27 @@ contextBridge.exposeInMainWorld('mwApi', {
     apps: { id: string; name: string; wingetId: string; fallbackUrl: string; silent: boolean }[]
   ): Promise<{ success: boolean }> => ipcRenderer.invoke('mw:install-apps', { jobId, apps }),
   relaunchAsAdmin: (): Promise<void> => ipcRenderer.invoke('mw:relaunch-admin'),
+  rebootPc: (): Promise<void> => ipcRenderer.invoke('mw:reboot-pc'),
+  getOptimizationComparison: (): Promise<OptimizationComparisonState | null> =>
+    ipcRenderer.invoke('mw:get-optimization-comparison'),
+  dismissOptimizationComparison: (): Promise<void> => ipcRenderer.invoke('mw:dismiss-optimization-comparison'),
+  checkAppUpdate: (): Promise<AppUpdateInfo> => ipcRenderer.invoke('mw:check-app-update'),
+  installAppUpdate: (downloadUrl: string): Promise<{ success: boolean; error?: string }> =>
+    ipcRenderer.invoke('mw:install-app-update', downloadUrl),
+  onAppUpdateAvailable: (callback: (info: AppUpdateInfo) => void) => {
+    const listener = (_event: unknown, info: AppUpdateInfo) => callback(info);
+    ipcRenderer.on('mw:app-update-available', listener);
+    return () => ipcRenderer.removeListener('mw:app-update-available', listener);
+  },
   onTaskProgress: (callback: (event: TaskProgressEvent) => void) => {
     const listener = (_event: unknown, data: TaskProgressEvent) => callback(data);
     ipcRenderer.on('mw:task-progress', listener);
     return () => ipcRenderer.removeListener('mw:task-progress', listener);
+  },
+  onTrayAction: (callback: (action: 'upgrade-all' | 'run-weekly' | 'run-deep' | 'check-updates') => void) => {
+    const listener = (_event: unknown, action: 'upgrade-all' | 'run-weekly' | 'run-deep' | 'check-updates') =>
+      callback(action);
+    ipcRenderer.on('mw:tray-action', listener);
+    return () => ipcRenderer.removeListener('mw:tray-action', listener);
   }
 });

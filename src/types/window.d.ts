@@ -4,7 +4,9 @@ import {
   WindowsUpdateStatus,
   DriverScanResult,
   UpgradableApp,
-  TaskProgressEvent
+  TaskProgressEvent,
+  OptimizationComparisonState,
+  AppUpdateInfo
 } from '../types/ipc';
 
 declare global {
@@ -30,7 +32,16 @@ declare global {
         apps: { id: string; name: string; wingetId: string; fallbackUrl: string; silent: boolean }[]
       ) => Promise<{ success: boolean }>;
       relaunchAsAdmin: () => Promise<void>;
+      rebootPc: () => Promise<void>;
+      getOptimizationComparison: () => Promise<OptimizationComparisonState | null>;
+      dismissOptimizationComparison: () => Promise<void>;
+      checkAppUpdate: () => Promise<AppUpdateInfo>;
+      installAppUpdate: (downloadUrl: string) => Promise<{ success: boolean; error?: string }>;
+      onAppUpdateAvailable: (callback: (info: AppUpdateInfo) => void) => () => void;
       onTaskProgress: (callback: (event: TaskProgressEvent) => void) => () => void;
+      onTrayAction: (
+        callback: (action: 'upgrade-all' | 'run-weekly' | 'run-deep' | 'check-updates') => void
+      ) => () => void;
     };
   }
 }
