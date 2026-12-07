@@ -45,6 +45,8 @@ export default function App() {
   const [rebootCountdown, setRebootCountdown] = useState<number | null>(null);
   const [comparison, setComparison] = useState<OptimizationComparisonState | null>(null);
   const [appUpdate, setAppUpdate] = useState<AppUpdateInfo | null>(null);
+  const [checkingAppUpdate, setCheckingAppUpdate] = useState(false);
+  const [appUpdateStatusText, setAppUpdateStatusText] = useState<string | null>(null);
   const [installingAppUpdate, setInstallingAppUpdate] = useState(false);
   const [appUpdateError, setAppUpdateError] = useState<string | null>(null);
 
@@ -170,6 +172,27 @@ export default function App() {
     return () => clearTimeout(timer);
   }, [rebootCountdown]);
 
+  async function handleCheckAppUpdate() {
+    if (checkingAppUpdate) return;
+    setCheckingAppUpdate(true);
+    setAppUpdateStatusText(null);
+    try {
+      const info = await window.mwApi.checkAppUpdate();
+      if (info?.available) {
+        setAppUpdate(info);
+        setAppUpdateStatusText(`Nova versão: v${info.latestVersion}`);
+      } else {
+        setAppUpdateStatusText(`Atualizado (v${info?.currentVersion || '2.6.0'})`);
+        setTimeout(() => setAppUpdateStatusText(null), 4000);
+      }
+    } catch {
+      setAppUpdateStatusText('Erro ao verificar');
+      setTimeout(() => setAppUpdateStatusText(null), 4000);
+    } finally {
+      setCheckingAppUpdate(false);
+    }
+  }
+
   async function handleRunOptimization(mode: 'weekly' | 'deep') {
     if (isExecuting) return;
     const chosen = mode === 'weekly' ? WEEKLY_OPTIMIZATION_TASKS : DEEP_OPTIMIZATION_TASKS;
@@ -237,8 +260,7 @@ export default function App() {
     {
       key: 'installer',
       label: 'Instalador de Programas',
-      icon: <Download className="w-5 h-5" />,
-      badge: selectedInstallIds.length
+      icon: <Download className="w-5 h-5" />
     },
     {
       key: 'drivers',
@@ -263,7 +285,10 @@ export default function App() {
         activeTab={activeTab}
         navItems={navItems}
         sysInfo={sysInfo}
+        checkingAppUpdate={checkingAppUpdate}
+        appUpdateStatusText={appUpdateStatusText}
         onSelectTab={handleSelectTab}
+        onCheckAppUpdate={handleCheckAppUpdate}
         onRelaunchAdmin={() => window.mwApi.relaunchAsAdmin()}
       />
 
@@ -288,6 +313,7 @@ export default function App() {
                 onNavigate={handleSelectTab}
                 onRunOptimization={handleRunOptimization}
                 onRunUpgradeAll={() => handleRunUpgradeAll(false)}
+                onCheckWindowsUpdate={handleCheckWindowsUpdate}
                 onScanDrivers={() => {
                   handleScanDrivers();
                   handleCheckWindowsUpdate();
@@ -362,7 +388,16 @@ export default function App() {
       {appUpdate && appUpdate.available && (
         <div
           className="fixed inset-0 flex items-center justify-center p-4"
-          style={{ backgroundColor: 'rgba(11, 13, 16, 0.88)', backdropFilter: 'blur(8px)', zIndex: 1000 }}
+          style={{
+            position: 'fixed',
+            top: 0,
+            right: 0,
+            bottom: 0,
+            left: 0,
+            backgroundColor: 'rgba(11, 13, 16, 0.86)',
+            backdropFilter: 'blur(8px)',
+            zIndex: 1000
+          }}
         >
           <div className="glass-card p-6 w-full space-y-4" style={{ maxWidth: '460px' }}>
             <div className="flex items-center gap-3">
@@ -373,7 +408,7 @@ export default function App() {
                 <span className="text-[11px] font-mono font-bold text-cyan-300">
                   NOVA VERSÃO DISPONÍVEL
                 </span>
-                <h3 className="text-lg font-bold text-white font-display">
+                <h3 className="text-lg font-bold text-cyan-300 font-display">
                   {appUpdate.releaseName || `HQ Tech Control Center v${appUpdate.latestVersion}`}
                 </h3>
               </div>
@@ -425,7 +460,16 @@ export default function App() {
       {comparison && comparison.after && (
         <div
           className="fixed inset-0 flex items-center justify-center p-4"
-          style={{ backgroundColor: 'rgba(11, 13, 16, 0.88)', backdropFilter: 'blur(8px)', zIndex: 1000 }}
+          style={{
+            position: 'fixed',
+            top: 0,
+            right: 0,
+            bottom: 0,
+            left: 0,
+            backgroundColor: 'rgba(11, 13, 16, 0.86)',
+            backdropFilter: 'blur(8px)',
+            zIndex: 1000
+          }}
         >
           <div className="glass-card p-6 w-full space-y-5" style={{ maxWidth: '580px' }}>
             <div className="flex items-center justify-between gap-3">
@@ -433,7 +477,7 @@ export default function App() {
                 <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-cyan-500/15 border border-cyan-500/30 text-cyan-300 text-[11px] font-mono font-bold">
                   {comparison.mode === 'deep' ? 'OTIMIZAÇÃO PROFUNDA' : 'MANUTENÇÃO SEMANAL'}
                 </span>
-                <h3 className="text-xl font-bold text-white font-display mt-2">
+                <h3 className="text-xl font-bold text-cyan-300 font-display mt-2">
                   Comparativo Pós-Reinicialização
                 </h3>
                 <p className="text-xs text-slate-400 mt-0.5">
@@ -528,7 +572,16 @@ export default function App() {
       {rebootCountdown !== null && (
         <div
           className="fixed inset-0 flex items-center justify-center p-4"
-          style={{ backgroundColor: 'rgba(11, 13, 16, 0.86)', backdropFilter: 'blur(8px)', zIndex: 1000 }}
+          style={{
+            position: 'fixed',
+            top: 0,
+            right: 0,
+            bottom: 0,
+            left: 0,
+            backgroundColor: 'rgba(11, 13, 16, 0.86)',
+            backdropFilter: 'blur(8px)',
+            zIndex: 1000
+          }}
         >
           <div className="glass-card p-6 max-w-2xl w-full space-y-4" style={{ maxWidth: '440px' }}>
             <div className="flex items-center gap-3">
@@ -536,7 +589,7 @@ export default function App() {
                 <RotateCcw className="w-5 h-5" />
               </div>
               <div>
-                <h3 className="text-lg font-bold text-white font-display">O seu PC será reiniciado</h3>
+                <h3 className="text-lg font-bold text-cyan-300 font-display">O seu PC será reiniciado</h3>
                 <p className="text-xs text-slate-400">
                   Reinicialização necessária para concluir a otimização.
                 </p>

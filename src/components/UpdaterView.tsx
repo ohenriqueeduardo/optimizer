@@ -41,7 +41,7 @@ export function UpdaterView({
     <div className="space-y-5 tab-page">
       <div className="glass-card p-6 flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h2 className="text-lg font-bold text-white flex items-center gap-2.5">
+          <h2 className="text-lg font-bold text-cyan-300 flex items-center gap-2.5">
             <RefreshCw className="w-5 h-5 text-cyan-400" />
             Atualizador Universal de Aplicativos
           </h2>
@@ -84,7 +84,7 @@ export function UpdaterView({
       {/* Upgradable Apps Table */}
       <div className="glass-card overflow-hidden">
         <div className="px-5 py-3.5 border-b border-slate-800 flex flex-wrap items-center justify-between gap-3">
-          <span className="text-xs font-bold text-slate-200">
+          <span className="text-xs font-bold text-cyan-300">
             Aplicativos com Nova Versão Disponível ({filteredApps.length})
           </span>
 

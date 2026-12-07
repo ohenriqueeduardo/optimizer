@@ -14,7 +14,7 @@ export function TopBar({ pageTitle, sysInfo }: TopBarProps) {
     >
       <div className="content-container flex flex-wrap items-center justify-between gap-4">
         <div className="flex items-center gap-3">
-          <span className="text-sm font-bold text-white tracking-tight font-display">{pageTitle}</span>
+          <span className="text-sm font-bold text-cyan-300 tracking-tight font-display">{pageTitle}</span>
           <span className="text-slate-600">•</span>
           <span className="text-xs text-slate-400 font-mono">
             {sysInfo ? `${sysInfo.osName} (Build ${sysInfo.osBuild})` : 'Carregando sistema...'}

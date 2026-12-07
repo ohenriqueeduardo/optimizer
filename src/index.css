@@ -152,6 +152,35 @@ code, .font-mono, .tabular-nums {
   transition-delay: 0.04s;
 }
 
+.sidebar-logo-compact {
+  opacity: 1;
+  width: 44px;
+  overflow: hidden;
+  transition: opacity 0.18s ease, width 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.hover-sidebar:hover .sidebar-logo-compact {
+  opacity: 0;
+  width: 0;
+  border-width: 0;
+  padding: 0;
+}
+
+.sidebar-logo-full {
+  opacity: 0;
+  width: 0;
+  overflow: hidden;
+  transform: translateX(-8px);
+  transition: opacity 0.22s ease, width 0.24s cubic-bezier(0.16, 1, 0.3, 1), transform 0.24s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.hover-sidebar:hover .sidebar-logo-full {
+  opacity: 1;
+  width: 180px;
+  transform: translateX(0);
+  transition-delay: 0.04s;
+}
+
 .nav-item-btn {
   position: relative;
   width: 100%;
@@ -286,6 +315,8 @@ code, .font-mono, .tabular-nums {
 }
 
 /* Layout & Flexbox */
+.fixed { position: fixed; }
+.inset-0 { top: 0; right: 0; bottom: 0; left: 0; }
 .relative { position: relative; }
 .absolute { position: absolute; }
 .flex { display: flex; }

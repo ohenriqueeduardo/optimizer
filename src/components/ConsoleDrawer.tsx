@@ -29,14 +29,6 @@ export function ConsoleDrawer({
     ? Math.min(100, Math.round((currentProgress.stepIndex / Math.max(1, currentProgress.totalSteps)) * 100))
     : 0;
 
-  const statusBadge = isExecuting
-    ? { label: 'EXECUTANDO', cls: 'bg-cyan-500/20 text-cyan-300 border-cyan-500/40', dot: 'bg-cyan-500 animate-pulse' }
-    : currentProgress?.status === 'error'
-    ? { label: 'ERRO', cls: 'bg-rose-500/15 text-rose-200 border-rose-500/40', dot: 'bg-rose-500' }
-    : currentProgress?.status === 'completed'
-    ? { label: 'CONCLUÍDO', cls: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30', dot: 'bg-emerald-500' }
-    : { label: 'STANDBY', cls: 'bg-slate-800/80 text-slate-400 border-slate-700/60', dot: 'bg-slate-500' };
-
   async function handleCopyLogs() {
     if (consoleLogs.length === 0) return;
     try {
@@ -62,13 +54,7 @@ export function ConsoleDrawer({
             <div className="w-7 h-7 rounded-lg bg-cyan-500/15 border border-cyan-500/30 flex items-center justify-center text-cyan-300 shrink-0">
               <Terminal className="w-3.5 h-3.5" />
             </div>
-            <span
-              className={`px-2 py-0.5 rounded-full border text-[10px] font-mono font-bold flex items-center gap-1.5 shrink-0 ${statusBadge.cls}`}
-            >
-              <span className={`w-1.5 h-1.5 rounded-full ${statusBadge.dot}`} />
-              {statusBadge.label}
-            </span>
-            <span className="text-xs font-bold text-white truncate font-display">
+            <span className="text-xs font-bold text-cyan-300 truncate font-display">
               {currentProgress ? currentProgress.currentTitle : 'Terminal de Execução em Tempo Real'}
             </span>
             {currentProgress && (

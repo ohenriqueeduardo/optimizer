@@ -2,7 +2,15 @@
 
 > **Suíte completa de otimização, manutenção, gerenciamento de aplicativos e diagnóstico de drivers para Windows 11.**
 
-Desenvolvido por **Henrique Eduardo (HQ Tech)** — Versão atual: **v2.6.0**
+Desenvolvido por **Henrique Eduardo (HQ Tech)** — Versão atual: **v2.6.1**
+
+---
+
+## Novidades da Versão v2.6.1
+
+- **Modais centralizados em tela cheia:** corrigido o posicionamento dos modais de reinicialização (`O seu PC será reiniciado`), comparativo pós-reinicialização e atualização do app.
+- **Botões manuais de verificação:** adicionado o botão **Atualizar HQ Tech** na barra lateral (acima de Administrador) e o botão rápido de busca ao lado de **Windows Update** na tela inicial.
+- **Interface e Identidade HQ Tech refinadas:** títulos padronizados em **Ciano Elétrico (`#00E1FF`)** em todas as abas, transição suave da logo compacta (`HQ`) para a logo completa (`HQ TECH`) ao passar o mouse no menu lateral, remoção de badges redundantes e botões somente com ícones na Home.
 
 ---
 

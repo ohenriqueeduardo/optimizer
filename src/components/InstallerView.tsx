@@ -82,7 +82,7 @@ export function InstallerView({
     <div className="space-y-5 tab-page">
       <div className="glass-card p-6 flex flex-wrap items-center justify-between gap-4" style={{ position: 'relative', zIndex: 30 }}>
         <div>
-          <h2 className="text-lg font-bold text-white flex items-center gap-2.5">
+          <h2 className="text-lg font-bold text-cyan-300 flex items-center gap-2.5">
             <Download className="w-5 h-5 text-cyan-400" />
             Instalador de Programas ({INSTALLABLE_APPS.length} Apps)
           </h2>
@@ -196,7 +196,7 @@ export function InstallerView({
                     ) : (
                       <Square className="w-4 h-4 text-slate-500 shrink-0" />
                     )}
-                    <h3 className="font-bold text-sm text-white">{app.name}</h3>
+                    <h3 className="font-bold text-sm text-cyan-300">{app.name}</h3>
                   </div>
                   <span className="text-[10px] px-2.5 py-0.5 rounded-full bg-slate-800 text-slate-300 font-semibold shrink-0">
                     {app.category}

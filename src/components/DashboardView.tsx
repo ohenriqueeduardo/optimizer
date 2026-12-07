@@ -14,9 +14,8 @@ import {
   Wrench
 } from 'lucide-react';
 import { DriverScanResult, LiveMetrics, SystemInfo, WindowsUpdateStatus } from '../types/ipc';
-import { DEEP_OPTIMIZATION_TASKS, INSTALLABLE_APPS, WEEKLY_OPTIMIZATION_TASKS } from '../data/catalog';
+import { INSTALLABLE_APPS } from '../data/catalog';
 import { TabKey } from './Sidebar';
-import { HqTechLogo } from './HqTechLogo';
 
 interface DashboardViewProps {
   sysInfo: SystemInfo | null;
@@ -30,6 +29,7 @@ interface DashboardViewProps {
   onNavigate: (tab: TabKey) => void;
   onRunOptimization: (mode: 'weekly' | 'deep') => void;
   onRunUpgradeAll: () => void;
+  onCheckWindowsUpdate: () => void;
   onScanDrivers: () => void;
 }
 
@@ -45,6 +45,7 @@ export function DashboardView({
   onNavigate,
   onRunOptimization,
   onRunUpgradeAll,
+  onCheckWindowsUpdate,
   onScanDrivers
 }: DashboardViewProps) {
   const cpuPercent = liveMetrics?.cpuUsagePercent ?? 0;
@@ -62,11 +63,7 @@ export function DashboardView({
     <div className="h-full flex flex-col gap-4 tab-page">
       {/* Compact Hero Bar */}
       <div className="hero-banner px-6 py-4 flex items-center justify-between gap-4 shrink-0">
-        <div className="flex items-center gap-4">
-          <HqTechLogo height={36} />
-          <span className="text-slate-600">|</span>
-          <h2 className="text-2xl font-extrabold text-white tracking-tight font-display">Control Center</h2>
-        </div>
+        <h2 className="text-2xl font-extrabold text-cyan-300 tracking-tight font-display">Control Center</h2>
       </div>
 
       {/* 4 Live Hardware Sensor Cards (CPU, GPU, RAM, SSD) */}
@@ -74,7 +71,7 @@ export function DashboardView({
         {/* CPU Live Sensor */}
         <div className="glass-card glass-card-interactive p-4 flex flex-col justify-between gap-2.5">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-bold uppercase tracking-wider text-slate-400">
+            <span className="text-xs font-bold uppercase tracking-wider text-cyan-300">
               CPU ({sysInfo?.cpuVendor || 'CPU'})
             </span>
             <div className="w-8 h-8 rounded-xl bg-cyan-500/15 border border-cyan-500/30 flex items-center justify-center text-cyan-400">
@@ -98,7 +95,7 @@ export function DashboardView({
         {/* GPU Live Sensor */}
         <div className="glass-card glass-card-interactive p-4 flex flex-col justify-between gap-2.5">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-bold uppercase tracking-wider text-slate-400">
+            <span className="text-xs font-bold uppercase tracking-wider text-cyan-300">
               GPU ({sysInfo?.gpuList[0]?.vendor || 'GPU'})
             </span>
             <div className="w-8 h-8 rounded-xl bg-cyan-500/15 border border-cyan-500/30 flex items-center justify-center text-cyan-400">
@@ -125,7 +122,7 @@ export function DashboardView({
         {/* RAM Live Sensor */}
         <div className="glass-card glass-card-interactive p-4 flex flex-col justify-between gap-2.5">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-bold uppercase tracking-wider text-slate-400">Memória RAM</span>
+            <span className="text-xs font-bold uppercase tracking-wider text-cyan-300">Memória RAM</span>
             <div className="w-8 h-8 rounded-xl bg-cyan-500/15 border border-cyan-500/30 flex items-center justify-center text-cyan-400">
               <MemoryStick className="w-4 h-4" />
             </div>
@@ -147,7 +144,7 @@ export function DashboardView({
         {/* SSD Storage Card */}
         <div className="glass-card glass-card-interactive p-4 flex flex-col justify-between gap-2.5">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-bold uppercase tracking-wider text-slate-400">Disco (C:)</span>
+            <span className="text-xs font-bold uppercase tracking-wider text-cyan-300">Disco (C:)</span>
             <div className="w-8 h-8 rounded-xl bg-cyan-500/15 border border-cyan-500/30 flex items-center justify-center text-cyan-400">
               <HardDrive className="w-4 h-4" />
             </div>
@@ -171,16 +168,13 @@ export function DashboardView({
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 shrink-0">
         <div className="glass-card glass-card-interactive p-5 border-cyan-500/30 hover:border-cyan-500/50 flex flex-col justify-between">
           <div>
-            <div className="flex items-center justify-between mb-2.5">
-              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-cyan-500/15 border border-cyan-500/30 text-cyan-300 text-xs font-bold">
-                <CalendarClock className="w-3.5 h-3.5" /> Modo 1 • Semanal
-              </span>
-              <span className="text-xs font-mono font-semibold text-slate-400">
-                {WEEKLY_OPTIMIZATION_TASKS.length} fixas
-              </span>
+            <div className="flex items-center gap-3 mb-2">
+              <div className="w-9 h-9 rounded-xl bg-cyan-500/15 border border-cyan-500/30 flex items-center justify-center text-cyan-400 shrink-0">
+                <CalendarClock className="w-4 h-4" />
+              </div>
+              <h3 className="text-base font-bold text-cyan-300 tracking-tight">Manutenção Semanal</h3>
             </div>
-            <h3 className="text-base font-bold text-white tracking-tight">Manutenção Semanal</h3>
-            <p className="text-xs text-slate-300 mt-1.5 leading-relaxed">
+            <p className="text-xs text-slate-300 leading-relaxed">
               Limpeza de Temp, Prefetch, Windows Update, Store, DNS, TRIM SSD e RAM.
             </p>
           </div>
@@ -199,16 +193,13 @@ export function DashboardView({
 
         <div className="glass-card glass-card-interactive p-5 border-cyan-500/30 hover:border-cyan-500/50 flex flex-col justify-between">
           <div>
-            <div className="flex items-center justify-between mb-2.5">
-              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-cyan-500/15 border border-cyan-500/30 text-cyan-300 text-xs font-bold">
-                <Sliders className="w-3.5 h-3.5" /> Modo 2 • Longo Prazo
-              </span>
-              <span className="text-xs font-mono font-semibold text-slate-400">
-                {DEEP_OPTIMIZATION_TASKS.length} fixas
-              </span>
+            <div className="flex items-center gap-3 mb-2">
+              <div className="w-9 h-9 rounded-xl bg-cyan-500/15 border border-cyan-500/30 flex items-center justify-center text-cyan-400 shrink-0">
+                <Sliders className="w-4 h-4" />
+              </div>
+              <h3 className="text-base font-bold text-cyan-300 tracking-tight">Otimização Profunda</h3>
             </div>
-            <h3 className="text-base font-bold text-white tracking-tight">Otimização Profunda</h3>
-            <p className="text-xs text-slate-300 mt-1.5 leading-relaxed">
+            <p className="text-xs text-slate-300 leading-relaxed">
               24 Políticas GPEdit, IA/Edge em 2º plano, Bloatware, HAGS e Xbox/TCUI protegidos.
             </p>
           </div>
@@ -227,14 +218,13 @@ export function DashboardView({
 
         <div className="glass-card glass-card-interactive p-5 border-cyan-500/30 hover:border-cyan-500/50 flex flex-col justify-between">
           <div>
-            <div className="flex items-center justify-between mb-2.5">
-              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-cyan-500/15 border border-cyan-500/30 text-cyan-300 text-xs font-bold">
-                <RefreshCw className="w-3.5 h-3.5" /> Apps & Programas
-              </span>
-              <span className="text-xs font-mono font-semibold text-slate-400">{INSTALLABLE_APPS.length} no catálogo</span>
+            <div className="flex items-center gap-3 mb-2">
+              <div className="w-9 h-9 rounded-xl bg-cyan-500/15 border border-cyan-500/30 flex items-center justify-center text-cyan-400 shrink-0">
+                <RefreshCw className="w-4 h-4" />
+              </div>
+              <h3 className="text-base font-bold text-cyan-300 tracking-tight">Atualizador & Instalador</h3>
             </div>
-            <h3 className="text-base font-bold text-white tracking-tight">Atualizador & Instalador</h3>
-            <p className="text-xs text-slate-300 mt-1.5 leading-relaxed">
+            <p className="text-xs text-slate-300 leading-relaxed">
               Atualiza via Winget + Microsoft Store ou instala sua suíte de {INSTALLABLE_APPS.length} programas.
             </p>
           </div>
@@ -268,25 +258,37 @@ export function DashboardView({
                 className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
                   hasWindowsUpdates
                     ? 'bg-amber-500/20 text-amber-400 border border-amber-500/30'
-                    : 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30'
+                    : 'bg-cyan-500/15 text-cyan-400 border border-cyan-500/30'
                 }`}
               >
-                <AlertTriangle className="w-5 h-5" />
+                {hasWindowsUpdates ? <AlertTriangle className="w-5 h-5" /> : <CheckCircle2 className="w-5 h-5" />}
               </div>
               <div>
-                <h4 className="font-bold text-sm text-white">Windows Update</h4>
+                <h4 className="font-bold text-sm text-cyan-300">Windows Update</h4>
                 <p className="text-xs text-slate-400">
                   {hasWindowsUpdates ? `${wuStatus?.pendingCount} atualização(ões) pendente(s)` : 'Sistema atualizado'}
                 </p>
               </div>
             </div>
-            <button
-              type="button"
-              onClick={() => window.mwApi.openSystemUri('ms-settings:windowsupdate')}
-              className="px-3.5 py-2 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-300 border border-cyan-500/30 text-xs font-bold flex items-center gap-1.5 shrink-0"
-            >
-              Windows Update <ExternalLink className="w-3.5 h-3.5" />
-            </button>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={onCheckWindowsUpdate}
+                disabled={wuLoading}
+                className="p-2 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/30 border border-cyan-500/30 text-cyan-300 flex items-center justify-center"
+                title="Procurar Atualizações do Windows Update"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${wuLoading ? 'animate-spin' : ''}`} />
+              </button>
+              <button
+                type="button"
+                onClick={() => window.mwApi.openSystemUri('ms-settings:windowsupdate')}
+                className="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-cyan-300 border border-slate-700/60 flex items-center justify-center shrink-0"
+                title="Abrir Windows Update"
+              >
+                <ExternalLink className="w-3.5 h-3.5" />
+              </button>
+            </div>
           </div>
 
           {wuLoading ? (
@@ -320,7 +322,7 @@ export function DashboardView({
           ) : (
             <div className="p-3.5 rounded-xl bg-slate-950/60 border border-slate-800/80 text-xs text-slate-300 flex items-center justify-between">
               <span className="flex items-center gap-2">
-                <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                <CheckCircle2 className="w-4 h-4 text-cyan-400 shrink-0" />
                 Nenhuma atualização pendente.
               </span>
               <button
@@ -341,7 +343,7 @@ export function DashboardView({
                 <Wrench className="w-5 h-5" />
               </div>
               <div>
-                <h4 className="font-bold text-sm text-white">
+                <h4 className="font-bold text-sm text-cyan-300">
                   Drivers ({sysInfo?.cpuVendor} / {sysInfo?.gpuList[0]?.vendor || 'OEM'})
                 </h4>
                 <p className="text-xs text-slate-400">
@@ -354,18 +356,18 @@ export function DashboardView({
                 type="button"
                 onClick={onScanDrivers}
                 disabled={driverLoading}
-                className="px-3 py-2 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/30 border border-cyan-500/30 text-cyan-300 text-xs font-bold flex items-center gap-1.5"
+                className="p-2 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/30 border border-cyan-500/30 text-cyan-300 flex items-center justify-center"
                 title="Procurar Drivers Agora"
               >
                 <RefreshCw className={`w-3.5 h-3.5 ${driverLoading ? 'animate-spin' : ''}`} />
-                {driverLoading ? 'Buscando...' : 'Procurar'}
               </button>
               <button
                 type="button"
                 onClick={() => onNavigate('drivers')}
-                className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold shrink-0"
+                className="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-cyan-300 border border-slate-700/60 flex items-center justify-center shrink-0"
+                title="Abrir página de Drivers"
               >
-                Ver Drivers
+                <ExternalLink className="w-3.5 h-3.5" />
               </button>
             </div>
           </div>

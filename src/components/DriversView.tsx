@@ -49,7 +49,7 @@ export function DriversView({
     <div className="space-y-6 tab-page">
       <div className="glass-card p-6 flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h2 className="text-lg font-bold text-white flex items-center gap-2.5">
+          <h2 className="text-lg font-bold text-cyan-300 flex items-center gap-2.5">
             <Wrench className="w-5 h-5 text-cyan-400" />
             Windows Update & Drivers da Máquina
           </h2>
@@ -108,7 +108,7 @@ export function DriversView({
               )}
             </div>
             <div>
-              <h3 className="text-sm font-bold text-white">Atualizações do Windows (Windows Update)</h3>
+              <h3 className="text-sm font-bold text-cyan-300">Atualizações do Windows (Windows Update)</h3>
               <p className="text-xs text-slate-400">
                 {wuLoading
                   ? 'Verificando atualizações pendentes...'
@@ -180,7 +180,7 @@ export function DriversView({
 
       {/* Main Official Driver Suites & Portals (NVIDIA App, AMD Adrenalin, Intel DSA, OEM) */}
       <div className="space-y-4">
-        <h3 className="text-sm font-bold text-white">
+        <h3 className="text-sm font-bold text-cyan-300">
           Drivers Principais & Portais Oficiais ({driverScan?.vendorPortals.length || 0})
         </h3>
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
@@ -200,7 +200,7 @@ export function DriversView({
                     </span>
                   </div>
                 </div>
-                <h4 className="text-sm font-bold text-white">{vp.portalName}</h4>
+                <h4 className="text-sm font-bold text-cyan-300">{vp.portalName}</h4>
                 <div className="text-[11px] text-slate-300 font-mono bg-slate-950/70 px-3 py-2 rounded-lg border border-slate-800/80 truncate">
                   {vp.detectedHardware}
                 </div>
@@ -253,7 +253,7 @@ export function DriversView({
       {/* Installed Hardware Drivers Table */}
       <div className="glass-card overflow-hidden">
         <div className="px-6 py-4 border-b border-slate-800 flex flex-wrap items-center justify-between gap-3">
-          <span className="text-xs font-bold text-slate-200">
+          <span className="text-xs font-bold text-cyan-300">
             Drivers de Hardware Instalados ({filteredDrivers.length})
           </span>
           <div className="relative w-64">

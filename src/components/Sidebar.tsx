@@ -1,5 +1,5 @@
 import React from 'react';
-import { ShieldAlert, ShieldCheck } from 'lucide-react';
+import { RefreshCw, ShieldAlert, ShieldCheck } from 'lucide-react';
 import { SystemInfo } from '../types/ipc';
 import { HqTechLogo } from './HqTechLogo';
 
@@ -18,7 +18,10 @@ interface SidebarProps {
   activeTab: TabKey;
   navItems: NavItemConfig[];
   sysInfo: SystemInfo | null;
+  checkingAppUpdate: boolean;
+  appUpdateStatusText: string | null;
   onSelectTab: (key: TabKey) => void;
+  onCheckAppUpdate: () => void;
   onRelaunchAdmin: () => void;
 }
 
@@ -26,20 +29,22 @@ export function Sidebar({
   activeTab,
   navItems,
   sysInfo,
+  checkingAppUpdate,
+  appUpdateStatusText,
   onSelectTab,
+  onCheckAppUpdate,
   onRelaunchAdmin
 }: SidebarProps) {
   return (
     <aside className="hover-sidebar">
       <div>
         {/* Brand Logo */}
-        <div className="flex items-center gap-3 px-1 pb-4 mb-4 border-b border-slate-800/80">
-          <div className="w-11 h-11 rounded-2xl bg-slate-900/90 border border-cyan-500/30 flex items-center justify-center shrink-0 shadow-lg">
+        <div className="flex items-center px-1 pb-4 mb-4 border-b border-slate-800/80" style={{ minHeight: '60px' }}>
+          <div className="sidebar-logo-compact rounded-2xl bg-slate-900/90 border border-cyan-500/30 flex items-center justify-center shrink-0 shadow-lg" style={{ height: '44px' }}>
             <HqTechLogo compact height={28} />
           </div>
-          <div className="sidebar-reveal min-w-0">
-            <HqTechLogo height={26} />
-            <p className="text-[11px] text-cyan-400 font-mono tracking-wider truncate mt-0.5">CONTROL_CENTER</p>
+          <div className="sidebar-logo-full flex items-center shrink-0">
+            <HqTechLogo height={34} />
           </div>
         </div>
 
@@ -79,6 +84,28 @@ export function Sidebar({
 
       {/* Bottom Footer Controls */}
       <div className="space-y-2.5 pt-4 border-t border-slate-800/80">
+        <button
+          type="button"
+          onClick={onCheckAppUpdate}
+          disabled={checkingAppUpdate}
+          title="Procurar atualizações do HQ Tech Control Center"
+          className="w-full h-11 rounded-xl bg-slate-900/90 border border-slate-800 px-3 flex items-center justify-between hover:border-cyan-500/40"
+        >
+          <div className="flex items-center gap-3.5 min-w-0">
+            <div className="nav-icon-box">
+              <RefreshCw className={`w-5 h-5 text-cyan-400 ${checkingAppUpdate ? 'animate-spin' : ''}`} />
+            </div>
+            <div className="sidebar-reveal text-left min-w-0">
+              <div className="text-xs font-semibold text-slate-200 truncate">
+                {checkingAppUpdate ? 'Verificando App...' : 'Atualizar HQ Tech'}
+              </div>
+              <div className="text-[10px] text-slate-400 truncate">
+                {appUpdateStatusText || 'Procurar nova versão'}
+              </div>
+            </div>
+          </div>
+        </button>
+
         {sysInfo && (
           <button
             type="button"
@@ -92,14 +119,14 @@ export function Sidebar({
             }
             className={`w-full h-11 rounded-xl border px-3 flex items-center justify-between ${
               sysInfo.isAdmin
-                ? 'bg-emerald-950/30 border-emerald-500/30 text-emerald-300'
+                ? 'bg-cyan-500/10 border-cyan-500/30 text-cyan-300'
                 : 'bg-amber-950/40 border-amber-500/40 text-amber-300 hover:bg-amber-500/20'
             }`}
           >
             <div className="flex items-center gap-3.5 min-w-0">
               <div className="nav-icon-box">
                 {sysInfo.isAdmin ? (
-                  <ShieldCheck className="w-5 h-5 text-emerald-400" />
+                  <ShieldCheck className="w-5 h-5 text-cyan-400" />
                 ) : (
                   <ShieldAlert className="w-5 h-5 text-amber-400" />
                 )}
