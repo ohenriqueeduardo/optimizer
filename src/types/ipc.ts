@@ -167,3 +167,40 @@ export interface AppUpdateInfo {
   downloadUrl?: string;
   releaseUrl?: string;
 }
+
+export type OverlayPosition = 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right';
+export type OverlayLayout = 'vertical' | 'horizontal';
+
+export interface OverlayConfig {
+  enabled: boolean;
+  position: OverlayPosition;
+  layout: OverlayLayout;
+  opacity: number;
+  scale: number;
+  hotkey: string;
+  resetHotkey: string;
+  showFps: boolean;
+  showFpsStats: boolean;
+  showCpu: boolean;
+  showGpu: boolean;
+  showVram: boolean;
+  showRam: boolean;
+  showProcessName: boolean;
+}
+
+export interface OverlayMetrics {
+  fps: number | null;
+  fpsMin: number | null;
+  fpsAvg: number | null;
+  fpsMax: number | null;
+  fpsStatus: 'active' | 'idle' | 'requires-admin' | 'unavailable';
+  processName: string | null;
+  cpuUsagePercent: number;
+  gpuUsagePercent: number;
+  vramUsedMB: number;
+  vramTotalMB: number;
+  usedRamGB: number;
+  totalRamGB: number;
+  usedRamPercent: number;
+  updatedAt: number;
+}

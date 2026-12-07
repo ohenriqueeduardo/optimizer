@@ -6,7 +6,9 @@ import {
   UpgradableApp,
   TaskProgressEvent,
   OptimizationComparisonState,
-  AppUpdateInfo
+  AppUpdateInfo,
+  OverlayConfig,
+  OverlayMetrics
 } from '../src/types/ipc';
 
 contextBridge.exposeInMainWorld('mwApi', {
@@ -53,5 +55,21 @@ contextBridge.exposeInMainWorld('mwApi', {
       callback(action);
     ipcRenderer.on('mw:tray-action', listener);
     return () => ipcRenderer.removeListener('mw:tray-action', listener);
+  },
+  getOverlayConfig: (): Promise<OverlayConfig> => ipcRenderer.invoke('mw:get-overlay-config'),
+  setOverlayConfig: (patch: Partial<OverlayConfig>): Promise<OverlayConfig> =>
+    ipcRenderer.invoke('mw:set-overlay-config', patch),
+  toggleOverlay: (): Promise<OverlayConfig> => ipcRenderer.invoke('mw:toggle-overlay'),
+  resetOverlayStats: (): Promise<void> => ipcRenderer.invoke('mw:reset-overlay-stats'),
+  setOverlayPreview: (active: boolean): Promise<void> => ipcRenderer.invoke('mw:set-overlay-preview', active),
+  onOverlayMetrics: (callback: (metrics: OverlayMetrics) => void) => {
+    const listener = (_event: unknown, metrics: OverlayMetrics) => callback(metrics);
+    ipcRenderer.on('mw:overlay-metrics', listener);
+    return () => ipcRenderer.removeListener('mw:overlay-metrics', listener);
+  },
+  onOverlayConfig: (callback: (config: OverlayConfig) => void) => {
+    const listener = (_event: unknown, config: OverlayConfig) => callback(config);
+    ipcRenderer.on('mw:overlay-config', listener);
+    return () => ipcRenderer.removeListener('mw:overlay-config', listener);
   }
 });

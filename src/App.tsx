@@ -1,10 +1,12 @@
 import React, { useEffect, useState } from 'react';
-import { Download, Monitor, RefreshCw, RotateCcw, Wrench } from 'lucide-react';
+import { Download, Gauge, Monitor, RefreshCw, RotateCcw, Wrench } from 'lucide-react';
 import {
   AppUpdateInfo,
   DriverScanResult,
   LiveMetrics,
   OptimizationComparisonState,
+  OverlayConfig,
+  OverlayMetrics,
   SystemInfo,
   TaskProgressEvent,
   UpgradableApp,
@@ -18,6 +20,7 @@ import { DashboardView } from './components/DashboardView';
 import { UpdaterView } from './components/UpdaterView';
 import { InstallerView } from './components/InstallerView';
 import { DriversView } from './components/DriversView';
+import { OverlayView } from './components/OverlayView';
 
 function toggleId(id: string, setter: React.Dispatch<React.SetStateAction<string[]>>) {
   setter((prev) => (prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]));
@@ -49,6 +52,8 @@ export default function App() {
   const [appUpdateStatusText, setAppUpdateStatusText] = useState<string | null>(null);
   const [installingAppUpdate, setInstallingAppUpdate] = useState(false);
   const [appUpdateError, setAppUpdateError] = useState<string | null>(null);
+  const [overlayConfig, setOverlayConfig] = useState<OverlayConfig | null>(null);
+  const [overlayMetrics, setOverlayMetrics] = useState<OverlayMetrics | null>(null);
 
   async function refreshSystemInfo() {
     const info = await window.mwApi.getSystemInfo();
@@ -100,6 +105,19 @@ export default function App() {
         if (info?.available) setAppUpdate(info);
       })
       .catch(() => undefined);
+
+    window.mwApi
+      .getOverlayConfig()
+      .then((cfg) => setOverlayConfig(cfg))
+      .catch(() => undefined);
+
+    const unsubOverlayCfg = window.mwApi.onOverlayConfig((cfg) => setOverlayConfig(cfg));
+    const unsubOverlayMetrics = window.mwApi.onOverlayMetrics((m) => setOverlayMetrics(m));
+
+    return () => {
+      unsubOverlayCfg();
+      unsubOverlayMetrics();
+    };
 
     const unsubUpdate = window.mwApi.onAppUpdateAvailable((info) => {
       if (info?.available) setAppUpdate(info);
@@ -269,6 +287,13 @@ export default function App() {
       badge: hasWindowsUpdates || hasDriverAlerts ? 'Alerta' : undefined,
       badgeColor: 'bg-amber-500/20 text-amber-300 border border-amber-500/40',
       alertDot: hasWindowsUpdates || hasDriverAlerts
+    },
+    {
+      key: 'overlay',
+      label: 'Overlay Gamer (HUD)',
+      icon: <Gauge className="w-5 h-5" />,
+      badge: overlayConfig?.enabled ? 'ON' : undefined,
+      badgeColor: 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
     }
   ];
 
@@ -372,6 +397,24 @@ export default function App() {
                     }
                   ]);
                 }}
+              />
+            )}
+
+            {activeTab === 'overlay' && overlayConfig && (
+              <OverlayView
+                config={overlayConfig}
+                metrics={overlayMetrics}
+                isAdmin={Boolean(sysInfo?.isAdmin)}
+                onUpdateConfig={(patch) => {
+                  window.mwApi.setOverlayConfig(patch).then(setOverlayConfig).catch(() => undefined);
+                }}
+                onToggleOverlay={() => {
+                  window.mwApi.toggleOverlay().then(setOverlayConfig).catch(() => undefined);
+                }}
+                onResetStats={() => {
+                  window.mwApi.resetOverlayStats().catch(() => undefined);
+                }}
+                onRelaunchAdmin={() => window.mwApi.relaunchAsAdmin()}
               />
             )}
           </div>

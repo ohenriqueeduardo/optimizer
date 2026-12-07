@@ -37,6 +37,13 @@ body, html {
   width: 100vw;
 }
 
+html.overlay-mode,
+html.overlay-mode body {
+  background: transparent !important;
+  background-color: transparent !important;
+  background-image: none !important;
+}
+
 h1, h2, h3, h4, .font-display {
   font-family: 'Space Grotesk', 'Inter', 'Segoe UI', sans-serif;
 }

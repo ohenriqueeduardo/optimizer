@@ -6,7 +6,9 @@ import {
   UpgradableApp,
   TaskProgressEvent,
   OptimizationComparisonState,
-  AppUpdateInfo
+  AppUpdateInfo,
+  OverlayConfig,
+  OverlayMetrics
 } from '../types/ipc';
 
 declare global {
@@ -42,6 +44,13 @@ declare global {
       onTrayAction: (
         callback: (action: 'upgrade-all' | 'run-weekly' | 'run-deep' | 'check-updates') => void
       ) => () => void;
+      getOverlayConfig: () => Promise<OverlayConfig>;
+      setOverlayConfig: (patch: Partial<OverlayConfig>) => Promise<OverlayConfig>;
+      toggleOverlay: () => Promise<OverlayConfig>;
+      resetOverlayStats: () => Promise<void>;
+      setOverlayPreview: (active: boolean) => Promise<void>;
+      onOverlayMetrics: (callback: (metrics: OverlayMetrics) => void) => () => void;
+      onOverlayConfig: (callback: (config: OverlayConfig) => void) => () => void;
     };
   }
 }

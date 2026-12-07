@@ -1,16 +1,20 @@
-import { app, BrowserWindow, ipcMain, Menu, nativeImage, net, Notification, shell, Tray } from 'electron';
+import { app, BrowserWindow, globalShortcut, ipcMain, Menu, nativeImage, net, Notification, screen, shell, Tray } from 'electron';
 import path from 'path';
 import fs from 'fs';
 import os from 'os';
 import { spawn, spawnSync } from 'child_process';
-import { AppUpdateInfo, OptimizationComparisonState, OptimizationSnapshot } from '../src/types/ipc';
+import { AppUpdateInfo, OptimizationComparisonState, OptimizationSnapshot, OverlayConfig } from '../src/types/ipc';
 import { runPowerShell, sendProgress } from './ps';
 import { getSystemInfo, getLiveMetrics, checkWindowsUpdate, scanDrivers } from './system';
 import { scanUpgradableApps, upgradeApps, installApps } from './winget';
+import { overlayTelemetry, readOverlayConfig, writeOverlayConfig } from './overlay';
 
 let mainWindow: BrowserWindow | null = null;
+let overlayWindow: BrowserWindow | null = null;
 let tray: Tray | null = null;
 let isQuitting = false;
+let registeredToggleHotkey: string | null = null;
+let registeredResetHotkey: string | null = null;
 
 const ONE_DAY_MS = 24 * 60 * 60 * 1000;
 const WEEKLY_INTERVAL_MS = 7 * ONE_DAY_MS;
@@ -146,6 +150,164 @@ function createWindow(): void {
   } else {
     mainWindow.loadFile(path.join(__dirname, '../dist/index.html'));
   }
+}
+
+function getOverlayWindowBounds(config: OverlayConfig): { x: number; y: number; width: number; height: number } {
+  const display = screen.getPrimaryDisplay();
+  const { x: dx, y: dy, width: dw, height: dh } = display.bounds;
+  const scale = Math.max(0.5, Math.min(1.5, config.scale || 1));
+  const baseWidth = config.layout === 'horizontal' ? 760 : 288;
+  const baseHeight = config.layout === 'horizontal' ? 88 : 340;
+  const width = Math.round(baseWidth * scale);
+  const height = Math.round(baseHeight * scale);
+  const margin = 16;
+
+  const x = config.position.endsWith('right') ? dx + dw - width - margin : dx + margin;
+  const y = config.position.startsWith('bottom') ? dy + dh - height - margin : dy + margin;
+  return { x, y, width, height };
+}
+
+function positionOverlayWindow(config: OverlayConfig): void {
+  if (!overlayWindow || overlayWindow.isDestroyed()) return;
+  const bounds = getOverlayWindowBounds(config);
+  overlayWindow.setBounds(bounds);
+}
+
+function createOrShowOverlayWindow(config: OverlayConfig): void {
+  const bounds = getOverlayWindowBounds(config);
+
+  if (overlayWindow && !overlayWindow.isDestroyed()) {
+    overlayWindow.setBounds(bounds);
+    overlayWindow.showInactive();
+    overlayWindow.webContents.send('mw:overlay-config', config);
+    return;
+  }
+
+  overlayWindow = new BrowserWindow({
+    x: bounds.x,
+    y: bounds.y,
+    width: bounds.width,
+    height: bounds.height,
+    transparent: true,
+    frame: false,
+    alwaysOnTop: true,
+    skipTaskbar: true,
+    resizable: false,
+    movable: false,
+    minimizable: false,
+    maximizable: false,
+    focusable: false,
+    hasShadow: false,
+    show: false,
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.cjs'),
+      contextIsolation: true,
+      nodeIntegration: false
+    }
+  });
+
+  overlayWindow.setAlwaysOnTop(true, 'screen-saver');
+  overlayWindow.setIgnoreMouseEvents(true);
+
+  overlayWindow.once('ready-to-show', () => {
+    if (overlayWindow && !overlayWindow.isDestroyed()) {
+      overlayWindow.showInactive();
+    }
+  });
+
+  overlayWindow.webContents.on('did-finish-load', () => {
+    if (overlayWindow && !overlayWindow.isDestroyed()) {
+      overlayWindow.webContents.send('mw:overlay-config', readOverlayConfig());
+    }
+  });
+
+  overlayWindow.on('closed', () => {
+    overlayWindow = null;
+  });
+
+  const devUrl = process.env.VITE_DEV_SERVER_URL;
+  if (devUrl) {
+    const separator = devUrl.includes('?') ? '&' : '?';
+    overlayWindow.loadURL(`${devUrl}${separator}overlay=1`);
+  } else {
+    overlayWindow.loadFile(path.join(__dirname, '../dist/index.html'), { search: 'overlay=1' });
+  }
+}
+
+function hideOverlayWindow(): void {
+  if (overlayWindow && !overlayWindow.isDestroyed()) {
+    overlayWindow.hide();
+  }
+}
+
+function destroyOverlayWindow(): void {
+  if (overlayWindow && !overlayWindow.isDestroyed()) {
+    overlayWindow.destroy();
+  }
+  overlayWindow = null;
+}
+
+function registerOverlayShortcuts(config: OverlayConfig): void {
+  const nextToggle = config.hotkey || null;
+  const nextReset = config.resetHotkey || null;
+
+  if (nextToggle === registeredToggleHotkey && nextReset === registeredResetHotkey) {
+    return;
+  }
+
+  globalShortcut.unregisterAll();
+  registeredToggleHotkey = null;
+  registeredResetHotkey = null;
+
+  if (nextToggle) {
+    try {
+      const ok = globalShortcut.register(nextToggle, () => {
+        setImmediate(() => {
+          const current = readOverlayConfig();
+          applyOverlayConfig({ ...current, enabled: !current.enabled });
+        });
+      });
+      if (ok) registeredToggleHotkey = nextToggle;
+    } catch {
+      // Ignore invalid hotkey accelerator
+    }
+  }
+
+  if (nextReset) {
+    try {
+      const ok = globalShortcut.register(nextReset, () => {
+        setImmediate(() => {
+          overlayTelemetry.resetStats();
+        });
+      });
+      if (ok) registeredResetHotkey = nextReset;
+    } catch {
+      // Ignore invalid reset hotkey accelerator
+    }
+  }
+}
+
+function applyOverlayConfig(nextConfig: OverlayConfig): OverlayConfig {
+  const saved = writeOverlayConfig(nextConfig);
+  overlayTelemetry.setDemand('overlay', saved.enabled);
+
+  if (saved.enabled) {
+    createOrShowOverlayWindow(saved);
+    positionOverlayWindow(saved);
+  } else {
+    hideOverlayWindow();
+  }
+
+  registerOverlayShortcuts(saved);
+
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send('mw:overlay-config', saved);
+  }
+  if (overlayWindow && !overlayWindow.isDestroyed()) {
+    overlayWindow.webContents.send('mw:overlay-config', saved);
+  }
+
+  return saved;
 }
 
 async function openUriSafely(uri: string): Promise<void> {
@@ -352,6 +514,13 @@ function createTray(): void {
     {
       label: 'Abrir HQ Tech Control Center',
       click: () => showMainWindow()
+    },
+    {
+      label: 'Alternar Overlay Gamer (Ctrl+Shift+O)',
+      click: () => {
+        const current = readOverlayConfig();
+        applyOverlayConfig({ ...current, enabled: !current.enabled });
+      }
     },
     { type: 'separator' },
     {
@@ -570,18 +739,8 @@ app.setName('HQ Tech Control Center');
 app.setAppUserModelId('com.hqtech.controlcenter');
 
 app.whenReady().then(async () => {
-  if (!isRunningAsAdmin() && !process.argv.includes('--no-elevate-retry')) {
-    const exePath = process.execPath.replace(/'/g, "''");
-    const rawArgs = [...process.argv.slice(1), '--no-elevate-retry'];
-    const argClause = `-ArgumentList @(${rawArgs.map((a) => `'${a.replace(/'/g, "''")}'`).join(', ')})`;
-    try {
-      await runPowerShell(`Start-Process -FilePath '${exePath}' ${argClause} -Verb RunAs`, 15000);
-      app.exit(0);
-      return;
-    } catch {
-      // User declined UAC; continue in standard mode
-    }
-  }
+  // Auto-elevation disabled for local non-admin testing.
+  // Users can still elevate manually via the "Reiniciar como Admin" button (mw:relaunch-admin).
 
   ipcMain.handle('mw:get-system-info', () => getSystemInfo(false));
   ipcMain.handle('mw:get-live-metrics', () => getLiveMetrics());
@@ -665,6 +824,31 @@ app.whenReady().then(async () => {
     downloadAndInstallAppUpdate(downloadUrl)
   );
 
+  ipcMain.handle('mw:get-overlay-config', () => readOverlayConfig());
+  ipcMain.handle('mw:set-overlay-config', (_event, patch: Partial<OverlayConfig>) => {
+    const current = readOverlayConfig();
+    return applyOverlayConfig({ ...current, ...patch });
+  });
+  ipcMain.handle('mw:toggle-overlay', () => {
+    const current = readOverlayConfig();
+    return applyOverlayConfig({ ...current, enabled: !current.enabled });
+  });
+  ipcMain.handle('mw:reset-overlay-stats', () => {
+    overlayTelemetry.resetStats();
+  });
+  ipcMain.handle('mw:set-overlay-preview', (_event, active: boolean) => {
+    overlayTelemetry.setDemand('preview', Boolean(active));
+  });
+
+  overlayTelemetry.subscribe((metrics) => {
+    if (overlayWindow && !overlayWindow.isDestroyed()) {
+      overlayWindow.webContents.send('mw:overlay-metrics', metrics);
+    }
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('mw:overlay-metrics', metrics);
+    }
+  });
+
   if (process.platform === 'win32') {
     const iconPath = resolveAppIcon() || process.execPath;
     app.setUserTasks([
@@ -689,6 +873,7 @@ app.whenReady().then(async () => {
 
   createWindow();
   createTray();
+  applyOverlayConfig(readOverlayConfig());
 
   setTimeout(() => {
     runScheduledMaintenanceChecks();
@@ -706,6 +891,9 @@ app.whenReady().then(async () => {
 
 app.on('before-quit', () => {
   isQuitting = true;
+  overlayTelemetry.stop();
+  globalShortcut.unregisterAll();
+  destroyOverlayWindow();
 });
 
 app.on('window-all-closed', () => {
