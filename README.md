@@ -6,41 +6,6 @@ Desenvolvido por **Henrique Eduardo (HQ Tech)** — Versão atual: **v2.8.0**
 
 ---
 
-## Novidades da Versão v2.8.0
-
-- **Nova Aba de Configurações:** centraliza em um único lugar no rodapé da barra lateral o controle de **Iniciar com o Windows**, **Privilégios de Administrador**, **Atualizações Automáticas**, **Notificações na Área de Trabalho** e **Pasta de Logs/Dados**, com switches animados estilo Apple.
-- **Inicialização Automática com o Windows:** o aplicativo agora se registra automaticamente no **Agendador de Tarefas do Windows** (`ONLOGON` com privilégio elevado `/RL HIGHEST`), iniciando junto com o sistema em segundo plano na bandeja do sistema (System Tray) sem bloqueio de UAC, e limpando o registro na desinstalação.
-- **Auto-Atualização com Download Automático ao Abrir:** ao iniciar o aplicativo, caso exista uma nova release no GitHub, o instalador `.exe` é baixado automaticamente em segundo plano e um pop-up é exibido para **Reiniciar e Atualizar** imediatamente.
-- **Padrões Ativos:** atualização automática, notificações na área de trabalho e execução elevada no build instalado habilitados por padrão.
-
----
-
-## Novidades da Versão v2.7.0
-
-- **Correção & Cache do Windows Update:** as atualizações do Windows agora são buscadas apenas na inicialização (de forma escalonada para evitar engasgos na abertura) e quando o usuário clica manualmente em buscar atualizações — permanecendo fixas ao trocar de aba.
-- **Botão manual no card de Windows Update (Drivers):** adicionado o botão **Buscar Atualizações** diretamente na aba **Windows Update & Drivers**.
-- **Overlay HUD de Performance:** overlay flutuante para jogos com métricas em tempo real (FPS/PresentMon, GPU, VRAM, CPU e RAM), personalização de posição/escala e atalhos globais.
-- **Desinstalador de Apps:** listagem de aplicativos instalados com opção de desinstalação e limpeza de resquícios.
-- **Stress Test:** módulo de teste de estresse para Memória RAM e velocidade de Disco.
-
----
-
-## Novidades da Versão v2.6.2
-
-- **Instalador com Termo de Aceite:** inclusão da etapa obrigatória de aceite explicando o processamento local dos dados técnicos do sistema (hardware, drivers, Windows Update, aplicativos e métricas pós-reinicialização).
-- **Atualizar / Reparar automático:** o instalador detecta instâncias anteriores do **HQ Tech Control Center** no computador e oferece a opção de atualizar ou reparar preservando os dados de manutenção.
-- **Nome de arquivo padronizado:** instalador gerado como `HQ Tech Control Center Setup 2.6.2.exe`.
-
----
-
-## Novidades da Versão v2.6.1
-
-- **Modais centralizados em tela cheia:** corrigido o posicionamento dos modais de reinicialização (`O seu PC será reiniciado`), comparativo pós-reinicialização e atualização do app.
-- **Botões manuais de verificação:** adicionado o botão **Atualizar HQ Tech** na barra lateral (acima de Administrador) e o botão rápido de busca ao lado de **Windows Update** na tela inicial.
-- **Interface e Identidade HQ Tech refinadas:** títulos padronizados em **Ciano Elétrico (`#00E1FF`)** em todas as abas, transição suave da logo compacta (`HQ`) para a logo completa (`HQ TECH`) ao passar o mouse no menu lateral, remoção de badges redundantes e botões somente com ícones na Home.
-
----
-
 ## Visão Geral
 
 O **HQ Tech Control Center** é um aplicativo desktop desenvolvido com **Electron**, **React**, **TypeScript** e **Vite**, projetado para centralizar a manutenção, performance e atualização de PCs com Windows 11 em uma interface moderna e responsiva.
@@ -86,9 +51,18 @@ O **HQ Tech Control Center** é um aplicativo desktop desenvolvido com **Electro
 ### 6. Automação, Tray & Auto-Atualização
 
 - **Execução como Administrador:** configurado com manifesto `requireAdministrator` e elevação automática.
-- **System Tray:** ao fechar a janela (`X`), o aplicativo permanece minimizado na bandeja do sistema com menu rápido de botão direito (*Abrir*, *Atualizar Tudo*, *Otimização Semanal*, *Verificar Atualizações*, *Sair*).
+- **System Tray:** ao fechar a janela (`X`), o aplicativo permanece minimizado na bandeja do sistema com menu rápido de botão direito (*Abrir*, *Alternar Overlay Gamer*, *Iniciar com o Windows*, *Atualizar Tudo*, *Otimização Semanal*, *Verificar Atualizações*, *Sair*).
 - **Notificações & Agendamento:** notifica sobre atualizações disponíveis e lembra/executa manutenções após **7 dias** (semanal) e **90 dias** (profunda).
-- **Auto-Atualização:** verifica novas versões diretamente nas Releases oficiais deste repositório no GitHub e baixa/executa o novo instalador automaticamente.
+- **Auto-Atualização:** verifica novas versões diretamente nas Releases oficiais deste repositório no GitHub, baixa o novo instalador automaticamente em segundo plano ao abrir e exibe o pop-up para **Reiniciar e Atualizar**.
+
+---
+
+## Novidades da Versão v2.8.0
+
+- **Nova Aba de Configurações:** centraliza em um único lugar no rodapé da barra lateral o controle de **Iniciar com o Windows**, **Privilégios de Administrador**, **Atualizações Automáticas**, **Notificações na Área de Trabalho** e **Pasta de Logs/Dados**, com switches animados estilo Apple.
+- **Inicialização Automática com o Windows:** o aplicativo se registra automaticamente no **Agendador de Tarefas do Windows** (`ONLOGON` com privilégio elevado `/RL HIGHEST`), iniciando junto com o sistema em segundo plano na bandeja do sistema (System Tray) sem bloqueio de UAC, e limpando o registro na desinstalação.
+- **Auto-Atualização com Download Automático ao Abrir:** ao iniciar o aplicativo, caso exista uma nova release no GitHub, o instalador `.exe` é baixado automaticamente em segundo plano e um pop-up é exibido para **Reiniciar e Atualizar** imediatamente.
+- **Padrões Ativos:** atualização automática, notificações na área de trabalho e execução elevada no build instalado habilitados por padrão.
 
 ---
 
