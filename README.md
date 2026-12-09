@@ -42,15 +42,34 @@ O **HQ Tech Control Center** é um aplicativo desktop desenvolvido com **Electro
   - **Mídia & Codecs / Design & Edição / Impressão 3D / Jogos / IA & Outros**
 - Todos os itens começam desmarcados para seleção livre do usuário e baixam sempre a versão mais recente via **Winget** (ou redirecionam para o site oficial quando não há pacote Winget).
 
-### 5. Windows Update & Drivers da Máquina
+### 5. Desinstalador Completo de Aplicativos
 
-- Exibe atualizações pendentes do **Windows Update** (com código KB, tamanho e categoria).
+- Listagem dos aplicativos instalados no sistema com filtro de busca e seleção múltipla.
+- Desinstalação assistida com opção de **limpeza automática de resquícios** (pastas residuais e dados remanescentes).
+
+### 6. Windows Update & Drivers da Máquina
+
+- Exibe atualizações pendentes do **Windows Update** (com código KB, tamanho e categoria) com **cache em memória** (busca na inicialização e sob demanda pelo botão, sem re-executar ao trocar de aba).
 - Detecta automaticamente o hardware instalado (**NVIDIA**, **AMD**, **Intel** e fabricantes de placa-mãe/notebook como **GIGABYTE**, **ASUS**, **MSI**, **ASRock**, **Dell**, **Lenovo**, **HP**, **Acer**, **VAIO**, **Samsung**).
 - Identifica se o app oficial (**NVIDIA App**, **AMD Software: Adrenalin Edition**, **Intel Driver & Support Assistant**) já está instalado para abertura direta, ou oferece download/instalação.
 
-### 6. Automação, Tray & Auto-Atualização
+### 7. Overlay Gamer HUD de Performance
 
-- **Execução como Administrador:** configurado com manifesto `requireAdministrator` e elevação automática.
+- Overlay flutuante em tempo real para jogos e benchmarks com métricas de **FPS (via PresentMon ETW)**, **estatísticas de FPS (1% Low / média)**, **GPU**, **VRAM**, **CPU** e **RAM**.
+- Personalização de posição na tela, layout (vertical/horizontal), opacidade, escala e atalhos globais (`Ctrl+Shift+O` para alternar e atalho de reset de estatísticas).
+
+### 8. Stress Test de Hardware
+
+- Testes de estresse e desempenho para **Memória RAM** e velocidade de **Disco** (leitura/gravação), com telemetria ao vivo durante a execução.
+
+### 9. Configurações do Sistema
+
+- Página dedicada acessível no rodapé da barra lateral para gerenciar **Iniciar com o Windows**, **Privilégios de Administrador**, **Atualizações Automáticas ao abrir**, **Notificações na Área de Trabalho** e acesso à **Pasta de Dados & Logs**.
+
+### 10. Automação, Tray & Auto-Atualização
+
+- **Inicialização com o Windows:** registro via **Agendador de Tarefas** (`ONLOGON` com `/RL HIGHEST`), iniciando minimizado na bandeja do sistema sem bloqueio de UAC.
+- **Execução como Administrador:** configurado com manifesto `requireAdministrator` e elevação automática no build instalado.
 - **System Tray:** ao fechar a janela (`X`), o aplicativo permanece minimizado na bandeja do sistema com menu rápido de botão direito (*Abrir*, *Alternar Overlay Gamer*, *Iniciar com o Windows*, *Atualizar Tudo*, *Otimização Semanal*, *Verificar Atualizações*, *Sair*).
 - **Notificações & Agendamento:** notifica sobre atualizações disponíveis e lembra/executa manutenções após **7 dias** (semanal) e **90 dias** (profunda).
 - **Auto-Atualização:** verifica novas versões diretamente nas Releases oficiais deste repositório no GitHub, baixa o novo instalador automaticamente em segundo plano ao abrir e exibe o pop-up para **Reiniciar e Atualizar**.
