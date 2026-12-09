@@ -50,18 +50,22 @@ O **HQ Tech Control Center** é um aplicativo desktop desenvolvido com **Electro
 ## Principais Recursos
 
 ### 1. Dashboard & Sensores em Tempo Real
+
 - Monitoramento ao vivo de **CPU**, **GPU**, **Memória RAM** e **Armazenamento (Disco C:)**.
 - Acesso direto às ações principais de manutenção, atualização de programas e verificação de drivers.
 
 ### 2. Otimizações do Sistema (com Comparativo Pós-Reinicialização)
+
 - **Manutenção Semanal (8 rotinas fixas):** limpeza de arquivos temporários, cache do Windows Update, otimização de memória RAM, flush de DNS, TRIM de SSD/NVMe, reset de cache da Microsoft Store, logs de eventos e cache temporário de navegadores.
 - **Otimização Profunda / Longo Prazo:** ponto de restauração prévio, ajustes de kernel/RAM, desativação segura de serviços pesados e telemetria (mantendo serviços Xbox & Gaming ativos) e aplicação de 24 políticas de privacidade e desempenho (GPEdit).
 - **Comparativo Antes vs Depois:** antes de iniciar qualquer otimização, o sistema salva um snapshot (`RAM livre`, `% de uso`, `Disco livre`, `Processos ativos`, `Serviços em execução`). Após a reinicialização obrigatória do PC, ao abrir o app novamente, um modal exibe exatamente o ganho obtido.
 
 ### 3. Atualizador Universal de Aplicativos
+
 - Varredura de atualizações via **Winget** (sem loop de pacotes `Unknown`) e integração automática com a **Microsoft Store** (abre em *Downloads e Atualizações* e dispara a verificação via CIM `UpdateScanMethod`).
 
 ### 4. Instalador de Programas (188 Aplicativos)
+
 - Catálogo completo organizado por categorias em um índice único geral com filtro suspenso no canto direito:
   - **Navegadores & Comunicação** (Chrome, Brave, Opera, Opera GX, Firefox, Edge, Vivaldi, Discord, Telegram, Zoom, Teams, WhatsApp, Slack, Thunderbird, etc.)
   - **Desenvolvimento** (Git, GitHub Desktop, VS Code, Antigravity IDE, Cursor, Node.js, Python 3, Docker Desktop, MySQL, MinGW, Java, Notepad++, Sublime Text 4, PuTTY, WinSCP, Arduino IDE 2, etc.)
@@ -74,11 +78,13 @@ O **HQ Tech Control Center** é um aplicativo desktop desenvolvido com **Electro
 - Todos os itens começam desmarcados para seleção livre do usuário e baixam sempre a versão mais recente via **Winget** (ou redirecionam para o site oficial quando não há pacote Winget).
 
 ### 5. Windows Update & Drivers da Máquina
+
 - Exibe atualizações pendentes do **Windows Update** (com código KB, tamanho e categoria).
 - Detecta automaticamente o hardware instalado (**NVIDIA**, **AMD**, **Intel** e fabricantes de placa-mãe/notebook como **GIGABYTE**, **ASUS**, **MSI**, **ASRock**, **Dell**, **Lenovo**, **HP**, **Acer**, **VAIO**, **Samsung**).
 - Identifica se o app oficial (**NVIDIA App**, **AMD Software: Adrenalin Edition**, **Intel Driver & Support Assistant**) já está instalado para abertura direta, ou oferece download/instalação.
 
 ### 6. Automação, Tray & Auto-Atualização
+
 - **Execução como Administrador:** configurado com manifesto `requireAdministrator` e elevação automática.
 - **System Tray:** ao fechar a janela (`X`), o aplicativo permanece minimizado na bandeja do sistema com menu rápido de botão direito (*Abrir*, *Atualizar Tudo*, *Otimização Semanal*, *Verificar Atualizações*, *Sair*).
 - **Notificações & Agendamento:** notifica sobre atualizações disponíveis e lembra/executa manutenções após **7 dias** (semanal) e **90 dias** (profunda).
@@ -89,11 +95,13 @@ O **HQ Tech Control Center** é um aplicativo desktop desenvolvido com **Electro
 ## Como Executar Localmente (Desenvolvimento)
 
 ### Pré-requisitos
+
 - **Windows 11** (ou Windows 10 64-bit)
 - **Node.js** (v18+ recomendado)
 - **Winget** (Gerenciador de Pacotes do Windows)
 
 ### Passos
+
 ```powershell
 # 1. Instalar dependências
 npm install
