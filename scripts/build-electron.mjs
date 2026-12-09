@@ -43,7 +43,7 @@ async function build() {
   if (process.argv.includes('--package')) {
     console.log('[HQ Tech Build] Packaging Windows Installer (.exe) via electron-builder...');
     const builderBin = path.join(rootDir, 'node_modules', '.bin', 'electron-builder.cmd');
-    const res = spawnSync(builderBin, ['--win'], {
+    const res = spawnSync(`"${builderBin}"`, ['--win'], {
       cwd: rootDir,
       stdio: 'inherit',
       shell: true,

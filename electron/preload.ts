@@ -8,7 +8,12 @@ import {
   OptimizationComparisonState,
   AppUpdateInfo,
   OverlayConfig,
-  OverlayMetrics
+  OverlayMetrics,
+  InstalledAppItem,
+  RamStressResult,
+  DiskSpeedResult,
+  StressProgressEvent,
+  StressTelemetry
 } from '../src/types/ipc';
 
 contextBridge.exposeInMainWorld('mwApi', {
@@ -71,5 +76,23 @@ contextBridge.exposeInMainWorld('mwApi', {
     const listener = (_event: unknown, config: OverlayConfig) => callback(config);
     ipcRenderer.on('mw:overlay-config', listener);
     return () => ipcRenderer.removeListener('mw:overlay-config', listener);
-  }
+  },
+  scanInstalledApps: (): Promise<InstalledAppItem[]> => ipcRenderer.invoke('mw:scan-installed-apps'),
+  uninstallApps: (
+    jobId: string,
+    apps: InstalledAppItem[],
+    cleanLeftovers: boolean
+  ): Promise<{ success: boolean; removedFolders: number; freedMB: number }> =>
+    ipcRenderer.invoke('mw:uninstall-apps', { jobId, apps, cleanLeftovers }),
+  runRamStressTest: (mode: '1gb' | 'max', durationSec: number): Promise<RamStressResult> =>
+    ipcRenderer.invoke('mw:run-ram-speed', { mode, durationSec }),
+  runDiskSpeedTest: (targetGB: 1 | 10 | 100): Promise<DiskSpeedResult> =>
+    ipcRenderer.invoke('mw:run-disk-speed', targetGB),
+  stopStressTests: (): Promise<void> => ipcRenderer.invoke('mw:stop-stress-tests'),
+  onStressProgress: (callback: (event: StressProgressEvent) => void) => {
+    const listener = (_event: unknown, data: StressProgressEvent) => callback(data);
+    ipcRenderer.on('mw:stress-progress', listener);
+    return () => ipcRenderer.removeListener('mw:stress-progress', listener);
+  },
+  getStressTelemetry: (): Promise<StressTelemetry> => ipcRenderer.invoke('mw:get-stress-telemetry')
 });

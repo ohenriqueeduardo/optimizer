@@ -7,12 +7,15 @@ export interface SystemInfo {
   computerModel: string;
   cpuName: string;
   cpuVendor: 'AMD' | 'Intel' | 'Other';
+  cpuCores?: number;
+  cpuThreads?: number;
   gpuList: {
     name: string;
     driverVersion: string;
     driverDate: string;
     vendor: 'NVIDIA' | 'AMD' | 'Intel' | 'Other';
   }[];
+  gpuVramMB?: number;
   motherboard: {
     manufacturer: string;
     product: string;
@@ -22,6 +25,7 @@ export interface SystemInfo {
   usedRamPercent: number;
   diskTotalGB: number;
   diskFreeGB: number;
+  storageType?: 'NVMe' | 'SSD' | 'HDD' | 'Unknown';
 }
 
 export interface WindowsUpdateItem {
@@ -168,7 +172,15 @@ export interface AppUpdateInfo {
   releaseUrl?: string;
 }
 
-export type OverlayPosition = 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right';
+export type OverlayPosition =
+  | 'top-left'
+  | 'top-center'
+  | 'top-right'
+  | 'middle-left'
+  | 'middle-right'
+  | 'bottom-left'
+  | 'bottom-center'
+  | 'bottom-right';
 export type OverlayLayout = 'vertical' | 'horizontal';
 
 export interface OverlayConfig {
@@ -203,4 +215,56 @@ export interface OverlayMetrics {
   totalRamGB: number;
   usedRamPercent: number;
   updatedAt: number;
+}
+
+export interface InstalledAppItem {
+  id: string;
+  name: string;
+  version: string;
+  publisher: string;
+  source: 'win32' | 'store';
+  category: 'Programa' | 'Jogo / Launcher' | 'Microsoft Store';
+  sizeMB: number;
+  installLocation: string;
+  uninstallString: string;
+  quietUninstallString: string;
+  registryPath?: string;
+  packageFullName?: string;
+}
+
+export interface RamStressResult {
+  writeGBs: number;
+  readGBs: number;
+  testedMB: number;
+  errors: number;
+  passed: boolean;
+  cancelled?: boolean;
+}
+
+export interface DiskSpeedResult {
+  writeMBs: number;
+  readMBs: number;
+  testedMB: number;
+  processedGB: number;
+  targetGB: number;
+  cancelled?: boolean;
+}
+
+export interface StressProgressEvent {
+  kind: 'ram' | 'disk';
+  percent: number;
+  detail: string;
+  writeSpeed: number;
+  readSpeed: number;
+  errors?: number;
+}
+
+export interface StressTelemetry {
+  cpuUsagePercent: number;
+  gpuUsagePercent: number;
+  usedRamPercent: number;
+  usedRamGB: number;
+  totalRamGB: number;
+  cpuTempC: number | null;
+  gpuTempC: number | null;
 }

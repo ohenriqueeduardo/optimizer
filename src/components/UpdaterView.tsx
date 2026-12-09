@@ -38,8 +38,8 @@ export function UpdaterView({
   }, [upgradableApps, query]);
 
   return (
-    <div className="space-y-5 tab-page">
-      <div className="glass-card p-6 flex flex-wrap items-center justify-between gap-4">
+    <div className="h-full flex flex-col gap-4 tab-page" style={{ minHeight: 0 }}>
+      <div className="glass-card p-6 flex flex-wrap items-center justify-between gap-4 shrink-0">
         <div>
           <h2 className="text-lg font-bold text-cyan-300 flex items-center gap-2.5">
             <RefreshCw className="w-5 h-5 text-cyan-400" />
@@ -82,8 +82,8 @@ export function UpdaterView({
       </div>
 
       {/* Upgradable Apps Table */}
-      <div className="glass-card overflow-hidden">
-        <div className="px-5 py-3.5 border-b border-slate-800 flex flex-wrap items-center justify-between gap-3">
+      <div className="glass-card overflow-hidden flex-1 flex flex-col" style={{ minHeight: 0 }}>
+        <div className="px-5 py-3.5 border-b border-slate-800 flex flex-wrap items-center justify-between gap-3 shrink-0">
           <span className="text-xs font-bold text-cyan-300">
             Aplicativos com Nova Versão Disponível ({filteredApps.length})
           </span>
@@ -118,17 +118,19 @@ export function UpdaterView({
         </div>
 
         {scanningUpgrades ? (
-          <div className="p-10 text-center text-sm text-slate-400 flex flex-col items-center gap-2.5">
+          <div className="p-10 text-center text-sm text-slate-400 flex-1 flex flex-col items-center justify-center gap-2.5">
             <RefreshCw className="w-6 h-6 animate-spin text-cyan-400" />
             <span>Consultando versões instaladas no sistema via Winget...</span>
           </div>
         ) : filteredApps.length === 0 ? (
-          <div className="p-8 text-center text-xs text-slate-400">
-            Nenhum aplicativo pendente listado ou clique em <strong>"Escanear Atualizações"</strong> /{' '}
-            <strong>"Atualizar TUDO Automaticamente"</strong> para rodar a varredura completa.
+          <div className="p-8 text-center text-xs text-slate-400 flex-1 flex items-center justify-center">
+            <div>
+              Nenhum aplicativo pendente listado ou clique em <strong>"Escanear Atualizações"</strong> /{' '}
+              <strong>"Atualizar TUDO Automaticamente"</strong> para rodar a varredura completa.
+            </div>
           </div>
         ) : (
-          <div className="divide-y max-h-80 overflow-y-auto">
+          <div className="divide-y flex-1 overflow-y-auto" style={{ minHeight: 0 }}>
             {filteredApps.map((app) => {
               const isSelected = selectedUpgradeIds.includes(app.id);
               return (

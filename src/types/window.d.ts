@@ -8,7 +8,12 @@ import {
   OptimizationComparisonState,
   AppUpdateInfo,
   OverlayConfig,
-  OverlayMetrics
+  OverlayMetrics,
+  InstalledAppItem,
+  RamStressResult,
+  DiskSpeedResult,
+  StressProgressEvent,
+  StressTelemetry
 } from '../types/ipc';
 
 declare global {
@@ -51,6 +56,17 @@ declare global {
       setOverlayPreview: (active: boolean) => Promise<void>;
       onOverlayMetrics: (callback: (metrics: OverlayMetrics) => void) => () => void;
       onOverlayConfig: (callback: (config: OverlayConfig) => void) => () => void;
+      scanInstalledApps: () => Promise<InstalledAppItem[]>;
+      uninstallApps: (
+        jobId: string,
+        apps: InstalledAppItem[],
+        cleanLeftovers: boolean
+      ) => Promise<{ success: boolean; removedFolders: number; freedMB: number }>;
+      runRamStressTest: (mode: '1gb' | 'max', durationSec: number) => Promise<RamStressResult>;
+      runDiskSpeedTest: (targetGB: 1 | 10 | 100) => Promise<DiskSpeedResult>;
+      stopStressTests: () => Promise<void>;
+      onStressProgress: (callback: (event: StressProgressEvent) => void) => () => void;
+      getStressTelemetry: () => Promise<StressTelemetry>;
     };
   }
 }

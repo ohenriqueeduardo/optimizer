@@ -8,6 +8,8 @@ import { runPowerShell, sendProgress } from './ps';
 import { getSystemInfo, getLiveMetrics, checkWindowsUpdate, scanDrivers } from './system';
 import { scanUpgradableApps, upgradeApps, installApps } from './winget';
 import { overlayTelemetry, readOverlayConfig, writeOverlayConfig } from './overlay';
+import { scanInstalledApps, uninstallApps } from './uninstaller';
+import { getStressTelemetry, runDiskStressTest, runRamStressTest, stopStressTests } from './stressTest';
 
 let mainWindow: BrowserWindow | null = null;
 let overlayWindow: BrowserWindow | null = null;
@@ -156,28 +158,40 @@ function getOverlayWindowBounds(config: OverlayConfig): { x: number; y: number; 
   const display = screen.getPrimaryDisplay();
   const { x: dx, y: dy, width: dw, height: dh } = display.bounds;
   const scale = Math.max(0.5, Math.min(1.5, config.scale || 1));
-  const baseWidth = config.layout === 'horizontal' ? 760 : 288;
-  const baseHeight = config.layout === 'horizontal' ? 88 : 340;
-  const width = Math.round(baseWidth * scale);
-  const height = Math.round(baseHeight * scale);
+  const baseWidth = 880;
+  const baseHeight = 96;
   const margin = 16;
+  const width = Math.min(dw - margin * 2, Math.round(baseWidth * scale));
+  const height = Math.min(dh - margin * 2, Math.round(baseHeight * scale));
 
-  const x = config.position.endsWith('right') ? dx + dw - width - margin : dx + margin;
-  const y = config.position.startsWith('bottom') ? dy + dh - height - margin : dy + margin;
+  const x = config.position.endsWith('right')
+    ? dx + dw - width - margin
+    : config.position.endsWith('center')
+      ? dx + Math.round((dw - width) / 2)
+      : dx + margin;
+  const y = config.position.startsWith('bottom')
+    ? dy + dh - height - margin
+    : config.position.startsWith('middle')
+      ? dy + Math.round((dh - height) / 2)
+      : dy + margin;
   return { x, y, width, height };
 }
 
 function positionOverlayWindow(config: OverlayConfig): void {
   if (!overlayWindow || overlayWindow.isDestroyed()) return;
   const bounds = getOverlayWindowBounds(config);
+  overlayWindow.setResizable(true);
   overlayWindow.setBounds(bounds);
+  overlayWindow.setResizable(false);
 }
 
 function createOrShowOverlayWindow(config: OverlayConfig): void {
   const bounds = getOverlayWindowBounds(config);
 
   if (overlayWindow && !overlayWindow.isDestroyed()) {
+    overlayWindow.setResizable(true);
     overlayWindow.setBounds(bounds);
+    overlayWindow.setResizable(false);
     overlayWindow.showInactive();
     overlayWindow.webContents.send('mw:overlay-config', config);
     return;
@@ -556,7 +570,7 @@ async function runScheduledMaintenanceChecks(): Promise<void> {
 
   try {
     const [wu, apps] = await Promise.all([
-      checkWindowsUpdate().catch(() => null),
+      checkWindowsUpdate(false).catch(() => null),
       scanUpgradableApps().catch(() => [])
     ]);
 
@@ -776,6 +790,26 @@ app.whenReady().then(async () => {
   );
 
   ipcMain.handle('mw:scan-upgradable-apps', () => scanUpgradableApps());
+  ipcMain.handle('mw:scan-installed-apps', () => scanInstalledApps());
+  ipcMain.handle('mw:run-ram-speed', (_event, payload: { mode: '1gb' | 'max'; durationSec: number }) =>
+    runRamStressTest(payload?.mode || '1gb', payload?.durationSec || 30, mainWindow)
+  );
+  ipcMain.handle('mw:run-disk-speed', (_event, targetGB: 1 | 10 | 100) =>
+    runDiskStressTest(targetGB || 1, mainWindow)
+  );
+  ipcMain.handle('mw:stop-stress-tests', () => stopStressTests());
+  ipcMain.handle('mw:get-stress-telemetry', () => getStressTelemetry());
+  ipcMain.handle(
+    'mw:uninstall-apps',
+    (
+      _event,
+      payload: {
+        jobId: string;
+        apps: import('../src/types/ipc').InstalledAppItem[];
+        cleanLeftovers: boolean;
+      }
+    ) => uninstallApps(mainWindow, payload.jobId, payload.apps, payload.cleanLeftovers)
+  );
   ipcMain.handle(
     'mw:upgrade-apps',
     (_event, payload: { jobId: string; options: { winget: boolean; msStore: boolean; selectedIds?: string[] } }) =>

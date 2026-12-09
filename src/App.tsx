@@ -1,8 +1,9 @@
-import React, { useEffect, useState } from 'react';
-import { Download, Gauge, Monitor, RefreshCw, RotateCcw, Wrench } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { Download, Flame, Gauge, Monitor, RefreshCw, RotateCcw, Trash2, Wrench } from 'lucide-react';
 import {
   AppUpdateInfo,
   DriverScanResult,
+  InstalledAppItem,
   LiveMetrics,
   OptimizationComparisonState,
   OverlayConfig,
@@ -21,6 +22,8 @@ import { UpdaterView } from './components/UpdaterView';
 import { InstallerView } from './components/InstallerView';
 import { DriversView } from './components/DriversView';
 import { OverlayView } from './components/OverlayView';
+import { StressTestView } from './components/StressTestView';
+import { UninstallerView } from './components/UninstallerView';
 
 function toggleId(id: string, setter: React.Dispatch<React.SetStateAction<string[]>>) {
   setter((prev) => (prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]));
@@ -42,6 +45,10 @@ export default function App() {
   const [selectedUpgradeIds, setSelectedUpgradeIds] = useState<string[]>([]);
   const [scanningUpgrades, setScanningUpgrades] = useState(false);
 
+  const [installedApps, setInstalledApps] = useState<InstalledAppItem[]>([]);
+  const [selectedUninstallIds, setSelectedUninstallIds] = useState<string[]>([]);
+  const [scanningInstalled, setScanningInstalled] = useState(false);
+
   const [isExecuting, setIsExecuting] = useState(false);
   const [currentProgress, setCurrentProgress] = useState<TaskProgressEvent | null>(null);
   const [consoleLogs, setConsoleLogs] = useState<string[]>([]);
@@ -54,6 +61,7 @@ export default function App() {
   const [appUpdateError, setAppUpdateError] = useState<string | null>(null);
   const [overlayConfig, setOverlayConfig] = useState<OverlayConfig | null>(null);
   const [overlayMetrics, setOverlayMetrics] = useState<OverlayMetrics | null>(null);
+  const trayHandlerRef = useRef<(action: 'upgrade-all' | 'run-weekly' | 'run-deep' | 'check-updates') => void>(() => {});
 
   async function refreshSystemInfo() {
     const info = await window.mwApi.getSystemInfo();
@@ -89,6 +97,31 @@ export default function App() {
     }
   }
 
+  async function handleScanInstalledApps() {
+    setScanningInstalled(true);
+    try {
+      const apps = await window.mwApi.scanInstalledApps();
+      setInstalledApps(apps);
+      setSelectedUninstallIds((prev) => prev.filter((id) => apps.some((a) => a.id === id)));
+    } finally {
+      setScanningInstalled(false);
+    }
+  }
+
+  async function handleRunUninstaller(cleanLeftovers: boolean) {
+    if (isExecuting || selectedUninstallIds.length === 0) return;
+    const apps = installedApps.filter((a) => selectedUninstallIds.includes(a.id));
+    setIsExecuting(true);
+    setConsoleLogs([`=== Desinstalando ${apps.length} aplicativo(s)${cleanLeftovers ? ' + Limpeza de Resquícios' : ''} ===`]);
+    try {
+      await window.mwApi.uninstallApps(`uninstall-${Date.now()}`, apps, cleanLeftovers);
+      await handleScanInstalledApps();
+      setSelectedUninstallIds([]);
+    } finally {
+      setIsExecuting(false);
+    }
+  }
+
   useEffect(() => {
     window.mwApi
       .getOptimizationComparison()
@@ -113,29 +146,44 @@ export default function App() {
 
     const unsubOverlayCfg = window.mwApi.onOverlayConfig((cfg) => setOverlayConfig(cfg));
     const unsubOverlayMetrics = window.mwApi.onOverlayMetrics((m) => setOverlayMetrics(m));
+    const unsubUpdate = window.mwApi.onAppUpdateAvailable((info) => {
+      if (info?.available) setAppUpdate(info);
+    });
 
     return () => {
       unsubOverlayCfg();
       unsubOverlayMetrics();
+      unsubUpdate();
     };
-
-    const unsubUpdate = window.mwApi.onAppUpdateAvailable((info) => {
-      if (info?.available) setAppUpdate(info);
-    });
-    return () => unsubUpdate();
   }, []);
+
+  trayHandlerRef.current = (action) => {
+    if (action === 'upgrade-all') {
+      setActiveTab('updater');
+      handleRunUpgradeAll(false);
+    } else if (action === 'run-weekly') {
+      setActiveTab('dashboard');
+      handleRunOptimization('weekly');
+    } else if (action === 'run-deep') {
+      setActiveTab('dashboard');
+      handleRunOptimization('deep');
+    } else if (action === 'check-updates') {
+      setActiveTab('updater');
+      handleScanUpgradableApps();
+      handleCheckWindowsUpdate();
+    }
+  };
 
   useEffect(() => {
     refreshSystemInfo();
-    window.mwApi.getLiveMetrics().then(setLiveMetrics).catch(() => undefined);
-    handleCheckWindowsUpdate();
-    handleScanDrivers();
 
-    const metricsInterval = setInterval(() => {
-      if (activeTab === 'dashboard') {
-        window.mwApi.getLiveMetrics().then(setLiveMetrics).catch(() => undefined);
-      }
-    }, 2500);
+    // Stagger heavy initial PowerShell scans so the UI opens smoothly without stuttering
+    const driversTimer = setTimeout(() => {
+      handleScanDrivers();
+    }, 600);
+    const wuTimer = setTimeout(() => {
+      handleCheckWindowsUpdate();
+    }, 1500);
 
     const unsub = window.mwApi.onTaskProgress((ev) => {
       setCurrentProgress(ev);
@@ -154,26 +202,27 @@ export default function App() {
     });
 
     const unsubTray = window.mwApi.onTrayAction((action) => {
-      if (action === 'upgrade-all') {
-        setActiveTab('updater');
-        handleRunUpgradeAll(false);
-      } else if (action === 'run-weekly') {
-        setActiveTab('dashboard');
-        handleRunOptimization('weekly');
-      } else if (action === 'run-deep') {
-        setActiveTab('dashboard');
-        handleRunOptimization('deep');
-      } else if (action === 'check-updates') {
-        setActiveTab('updater');
-        handleScanUpgradableApps();
-        handleCheckWindowsUpdate();
-      }
+      trayHandlerRef.current(action);
     });
 
     return () => {
-      clearInterval(metricsInterval);
+      clearTimeout(driversTimer);
+      clearTimeout(wuTimer);
       unsub();
       unsubTray();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (activeTab !== 'dashboard') return;
+
+    window.mwApi.getLiveMetrics().then(setLiveMetrics).catch(() => undefined);
+    const metricsInterval = setInterval(() => {
+      window.mwApi.getLiveMetrics().then(setLiveMetrics).catch(() => undefined);
+    }, 2500);
+
+    return () => {
+      clearInterval(metricsInterval);
     };
   }, [activeTab]);
 
@@ -264,13 +313,13 @@ export default function App() {
   const navItems: NavItemConfig[] = [
     {
       key: 'dashboard',
-      label: 'Visão Geral & Dashboard',
+      label: 'Home Page',
       icon: <Monitor className="w-5 h-5" />,
       alertDot: hasWindowsUpdates || hasDriverAlerts
     },
     {
       key: 'updater',
-      label: 'Atualizar Todos os Apps',
+      label: 'Atualizador de Apps',
       icon: <RefreshCw className="w-5 h-5" />,
       badge: upgradableApps.length > 0 ? upgradableApps.length : undefined,
       badgeColor: 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
@@ -279,6 +328,11 @@ export default function App() {
       key: 'installer',
       label: 'Instalador de Programas',
       icon: <Download className="w-5 h-5" />
+    },
+    {
+      key: 'uninstaller',
+      label: 'Desinstalador de Apps',
+      icon: <Trash2 className="w-5 h-5" />
     },
     {
       key: 'drivers',
@@ -290,10 +344,15 @@ export default function App() {
     },
     {
       key: 'overlay',
-      label: 'Overlay Gamer (HUD)',
+      label: 'Overlay',
       icon: <Gauge className="w-5 h-5" />,
       badge: overlayConfig?.enabled ? 'ON' : undefined,
       badgeColor: 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
+    },
+    {
+      key: 'stress',
+      label: 'Stress Test',
+      icon: <Flame className="w-5 h-5" />
     }
   ];
 
@@ -301,6 +360,9 @@ export default function App() {
     setActiveTab(key);
     if (key === 'updater' && upgradableApps.length === 0 && !scanningUpgrades) {
       handleScanUpgradableApps();
+    }
+    if (key === 'uninstaller' && installedApps.length === 0 && !scanningInstalled) {
+      handleScanInstalledApps();
     }
   };
 
@@ -323,8 +385,28 @@ export default function App() {
           sysInfo={sysInfo}
         />
 
-        <div className={`flex-1 px-8 ${activeTab === 'dashboard' ? 'overflow-hidden py-5' : 'overflow-y-auto py-6'}`}>
-          <div className={`content-container ${activeTab === 'dashboard' ? 'h-full' : ''}`}>
+        <div
+          className={`flex-1 px-8 ${
+            activeTab === 'dashboard' ||
+            activeTab === 'overlay' ||
+            activeTab === 'updater' ||
+            activeTab === 'uninstaller' ||
+            activeTab === 'stress'
+              ? 'overflow-hidden py-4'
+              : 'overflow-y-auto py-6'
+          }`}
+        >
+          <div
+            className={`content-container ${
+              activeTab === 'dashboard' ||
+              activeTab === 'overlay' ||
+              activeTab === 'updater' ||
+              activeTab === 'uninstaller' ||
+              activeTab === 'stress'
+                ? 'h-full'
+                : ''
+            }`}
+          >
             {activeTab === 'dashboard' && (
               <DashboardView
                 sysInfo={sysInfo}
@@ -339,10 +421,7 @@ export default function App() {
                 onRunOptimization={handleRunOptimization}
                 onRunUpgradeAll={() => handleRunUpgradeAll(false)}
                 onCheckWindowsUpdate={handleCheckWindowsUpdate}
-                onScanDrivers={() => {
-                  handleScanDrivers();
-                  handleCheckWindowsUpdate();
-                }}
+                onScanDrivers={handleScanDrivers}
               />
             )}
 
@@ -372,17 +451,29 @@ export default function App() {
               />
             )}
 
+            {activeTab === 'uninstaller' && (
+              <UninstallerView
+                installedApps={installedApps}
+                selectedIds={selectedUninstallIds}
+                scanning={scanningInstalled}
+                isExecuting={isExecuting}
+                onScanInstalledApps={handleScanInstalledApps}
+                onToggleId={(id) => toggleId(id, setSelectedUninstallIds)}
+                onSelectIds={(ids) => setSelectedUninstallIds(ids)}
+                onClearAll={() => setSelectedUninstallIds([])}
+                onUninstallSelected={handleRunUninstaller}
+              />
+            )}
+
             {activeTab === 'drivers' && (
               <DriversView
                 driverScan={driverScan}
                 wuStatus={wuStatus}
                 wuLoading={wuLoading}
-                isScanning={driverLoading || wuLoading}
+                isScanning={driverLoading}
                 isExecuting={isExecuting}
-                onScanDrivers={() => {
-                  handleScanDrivers();
-                  handleCheckWindowsUpdate();
-                }}
+                onScanDrivers={handleScanDrivers}
+                onCheckWindowsUpdate={handleCheckWindowsUpdate}
                 onInstallPortalApp={async (portal) => {
                   if (isExecuting || !portal.wingetId) return;
                   setIsExecuting(true);
@@ -404,7 +495,6 @@ export default function App() {
               <OverlayView
                 config={overlayConfig}
                 metrics={overlayMetrics}
-                isAdmin={Boolean(sysInfo?.isAdmin)}
                 onUpdateConfig={(patch) => {
                   window.mwApi.setOverlayConfig(patch).then(setOverlayConfig).catch(() => undefined);
                 }}
@@ -414,9 +504,10 @@ export default function App() {
                 onResetStats={() => {
                   window.mwApi.resetOverlayStats().catch(() => undefined);
                 }}
-                onRelaunchAdmin={() => window.mwApi.relaunchAsAdmin()}
               />
             )}
+
+            {activeTab === 'stress' && <StressTestView />}
           </div>
         </div>
 

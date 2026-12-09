@@ -21,10 +21,14 @@ interface StaticHardwareSnapshot {
   computerModel: string;
   cpuName: string;
   cpuVendor: 'AMD' | 'Intel' | 'Other';
+  cpuCores?: number;
+  cpuThreads?: number;
   gpuList: SystemInfo['gpuList'];
+  gpuVramMB?: number;
   motherboard: SystemInfo['motherboard'];
   diskTotalGB: number;
   diskFreeGB: number;
+  storageType?: 'NVMe' | 'SSD' | 'HDD' | 'Unknown';
 }
 
 interface OemPortalRule {
@@ -195,6 +199,9 @@ function findFirstExistingPath(paths: string[]): string | undefined {
 
 let cachedHardware: StaticHardwareSnapshot | null = null;
 let cachedWindowsUpdates: WindowsUpdateItem[] = [];
+let cachedWindowsUpdateStatus: WindowsUpdateStatus | null = null;
+let lastWuCheckedAt = 0;
+const WU_BACKGROUND_CACHE_MS = 10 * 60 * 1000;
 let inFlightSysInfo: Promise<SystemInfo> | null = null;
 let inFlightWU: Promise<WindowsUpdateStatus> | null = null;
 let inFlightDrivers: Promise<DriverScanResult> | null = null;
@@ -380,6 +387,25 @@ export async function getSystemInfo(forceHardwareRefresh = false): Promise<Syste
       })
       $board = Get-CimInstance Win32_BaseBoard | Select-Object -First 1
       $disk = Get-CimInstance Win32_LogicalDisk -Filter "DeviceID='C:'"
+      $storageType = 'Unknown'
+      try {
+        $part = Get-Partition -DriveLetter C -ErrorAction SilentlyContinue
+        $phys = if ($part) { Get-PhysicalDisk -ErrorAction SilentlyContinue | Where-Object { $_.DeviceId -eq $part.DiskNumber } | Select-Object -First 1 } else { $null }
+        if (-not $phys) { $phys = Get-PhysicalDisk -ErrorAction SilentlyContinue | Select-Object -First 1 }
+        if ($phys) {
+          if ($phys.BusType -eq 'NVMe') { $storageType = 'NVMe' }
+          elseif ($phys.MediaType -eq 'SSD') { $storageType = 'SSD' }
+          elseif ($phys.MediaType -eq 'HDD') { $storageType = 'HDD' }
+        }
+      } catch {}
+      $gpuVramMB = 0
+      try {
+        $q = Get-ItemProperty -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}\0*' -ErrorAction SilentlyContinue |
+          Where-Object { $_.'HardwareInformation.qwMemorySize' } |
+          Select-Object -ExpandProperty 'HardwareInformation.qwMemorySize' |
+          Measure-Object -Maximum
+        if ($q.Maximum) { $gpuVramMB = [math]::Round([double]$q.Maximum / 1MB, 0) }
+      } catch {}
       @{
         isAdmin = $isAdmin
         osName = [string]$os.Caption
@@ -388,13 +414,17 @@ export async function getSystemInfo(forceHardwareRefresh = false): Promise<Syste
         computerManufacturer = [string]$cs.Manufacturer
         computerModel = [string]$cs.Model
         cpuName = [string]$cpu.Name
+        cpuCores = [int]$cpu.NumberOfCores
+        cpuThreads = [int]$cpu.NumberOfLogicalProcessors
         gpuList = $gpus
+        gpuVramMB = $gpuVramMB
         motherboard = @{
           manufacturer = [string]$board.Manufacturer
           product = [string]$board.Product
         }
         diskTotalGB = [math]::Round($disk.Size / 1GB, 1)
         diskFreeGB = [math]::Round($disk.FreeSpace / 1GB, 1)
+        storageType = $storageType
       } | ConvertTo-Json -Depth 4 -Compress
     `;
 
@@ -426,10 +456,14 @@ export async function getSystemInfo(forceHardwareRefresh = false): Promise<Syste
         computerModel: parsed.computerModel || 'Desktop',
         cpuName: parsed.cpuName || 'Processador x64',
         cpuVendor,
+        cpuCores: Number(parsed.cpuCores) || undefined,
+        cpuThreads: Number(parsed.cpuThreads) || undefined,
         gpuList,
+        gpuVramMB: Number(parsed.gpuVramMB) || undefined,
         motherboard: parsed.motherboard || { manufacturer: '', product: '' },
         diskTotalGB: Number(parsed.diskTotalGB) || 0,
-        diskFreeGB: Number(parsed.diskFreeGB) || 0
+        diskFreeGB: Number(parsed.diskFreeGB) || 0,
+        storageType: parsed.storageType || 'Unknown'
       };
 
       return { ...cachedHardware, ...getLiveRamStats() };
@@ -458,7 +492,11 @@ export async function getSystemInfo(forceHardwareRefresh = false): Promise<Syste
   return inFlightSysInfo;
 }
 
-export async function checkWindowsUpdate(): Promise<WindowsUpdateStatus> {
+export async function checkWindowsUpdate(forceRefresh = true): Promise<WindowsUpdateStatus> {
+  if (!forceRefresh && cachedWindowsUpdateStatus && Date.now() - lastWuCheckedAt < WU_BACKGROUND_CACHE_MS) {
+    return cachedWindowsUpdateStatus;
+  }
+
   if (inFlightWU) return inFlightWU;
 
   inFlightWU = (async (): Promise<WindowsUpdateStatus> => {
@@ -508,7 +546,7 @@ export async function checkWindowsUpdate(): Promise<WindowsUpdateStatus> {
         ? [parsed.updates]
         : [];
       cachedWindowsUpdates = updates;
-      return {
+      const result: WindowsUpdateStatus = {
         checkedAt: parsed.checkedAt || new Date().toLocaleTimeString(),
         pendingCount: updates.length,
         driverUpdatesCount: Number(parsed.driverUpdatesCount) || 0,
@@ -516,6 +554,11 @@ export async function checkWindowsUpdate(): Promise<WindowsUpdateStatus> {
         updates,
         error: parsed.error || undefined
       };
+      if (!result.error) {
+        cachedWindowsUpdateStatus = result;
+        lastWuCheckedAt = Date.now();
+      }
+      return result;
     } catch (err: unknown) {
       return {
         checkedAt: new Date().toLocaleTimeString(),

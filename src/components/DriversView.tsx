@@ -18,6 +18,7 @@ interface DriversViewProps {
   isScanning: boolean;
   isExecuting: boolean;
   onScanDrivers: () => void;
+  onCheckWindowsUpdate: () => void;
   onInstallPortalApp: (portal: VendorDriverPortal) => void;
 }
 
@@ -28,6 +29,7 @@ export function DriversView({
   isScanning,
   isExecuting,
   onScanDrivers,
+  onCheckWindowsUpdate,
   onInstallPortalApp
 }: DriversViewProps) {
   const [query, setQuery] = useState('');
@@ -120,13 +122,25 @@ export function DriversView({
               </p>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={() => window.mwApi.openSystemUri('ms-settings:windowsupdate')}
-            className="px-3.5 py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/30 text-xs font-bold flex items-center gap-1.5 shrink-0"
-          >
-            Abrir Windows Update <ExternalLink className="w-3.5 h-3.5" />
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={onCheckWindowsUpdate}
+              disabled={wuLoading}
+              className="px-3.5 py-2 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-300 border border-cyan-500/30 text-xs font-bold flex items-center gap-1.5"
+              title="Procurar Atualizações do Windows Update"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${wuLoading ? 'animate-spin' : ''}`} />
+              {wuLoading ? 'Buscando...' : 'Buscar Atualizações'}
+            </button>
+            <button
+              type="button"
+              onClick={() => window.mwApi.openSystemUri('ms-settings:windowsupdate')}
+              className="px-3.5 py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/30 text-xs font-bold flex items-center gap-1.5"
+            >
+              Abrir Windows Update <ExternalLink className="w-3.5 h-3.5" />
+            </button>
+          </div>
         </div>
 
         {wuLoading ? (

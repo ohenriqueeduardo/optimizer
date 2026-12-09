@@ -3,7 +3,7 @@ import { RefreshCw, ShieldAlert, ShieldCheck } from 'lucide-react';
 import { SystemInfo } from '../types/ipc';
 import { HqTechLogo } from './HqTechLogo';
 
-export type TabKey = 'dashboard' | 'updater' | 'installer' | 'drivers' | 'overlay';
+export type TabKey = 'dashboard' | 'updater' | 'installer' | 'uninstaller' | 'drivers' | 'overlay' | 'stress';
 
 export interface NavItemConfig {
   key: TabKey;

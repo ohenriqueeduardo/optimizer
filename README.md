@@ -2,7 +2,17 @@
 
 > **Suíte completa de otimização, manutenção, gerenciamento de aplicativos e diagnóstico de drivers para Windows 11.**
 
-Desenvolvido por **Henrique Eduardo (HQ Tech)** — Versão atual: **v2.6.2**
+Desenvolvido por **Henrique Eduardo (HQ Tech)** — Versão atual: **v2.7.0**
+
+---
+
+## Novidades da Versão v2.7.0
+
+- **Correção & Cache do Windows Update:** as atualizações do Windows agora são buscadas apenas na inicialização (de forma escalonada para evitar engasgos na abertura) e quando o usuário clica manualmente em buscar atualizações — permanecendo fixas ao trocar de aba.
+- **Botão manual no card de Windows Update (Drivers):** adicionado o botão **Buscar Atualizações** diretamente na aba **Windows Update & Drivers**.
+- **Overlay HUD de Performance:** overlay flutuante para jogos com métricas em tempo real (FPS/PresentMon, GPU, VRAM, CPU e RAM), personalização de posição/escala e atalhos globais.
+- **Desinstalador de Apps:** listagem de aplicativos instalados com opção de desinstalação e limpeza de resquícios.
+- **Stress Test:** módulo de teste de estresse para Memória RAM e velocidade de Disco.
 
 ---
 

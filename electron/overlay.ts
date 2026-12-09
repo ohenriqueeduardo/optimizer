@@ -8,7 +8,7 @@ import { OverlayConfig, OverlayMetrics } from '../src/types/ipc';
 export const DEFAULT_OVERLAY_CONFIG: OverlayConfig = {
   enabled: false,
   position: 'top-left',
-  layout: 'vertical',
+  layout: 'horizontal',
   opacity: 0.86,
   scale: 1,
   hotkey: 'CommandOrControl+Shift+O',
@@ -50,7 +50,7 @@ export function readOverlayConfig(): OverlayConfig {
     const file = getOverlayConfigPath();
     if (fs.existsSync(file)) {
       const parsed = JSON.parse(fs.readFileSync(file, 'utf8')) as Partial<OverlayConfig>;
-      return { ...DEFAULT_OVERLAY_CONFIG, ...parsed };
+      return { ...DEFAULT_OVERLAY_CONFIG, ...parsed, layout: 'horizontal' };
     }
   } catch {
     // Fallback to defaults on malformed config
