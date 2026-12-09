@@ -3,7 +3,7 @@ import path from 'path';
 import fs from 'fs';
 import os from 'os';
 import { spawn, spawnSync } from 'child_process';
-import { AppUpdateInfo, OptimizationComparisonState, OptimizationSnapshot, OverlayConfig } from '../src/types/ipc';
+import { AppSettings, AppUpdateInfo, OptimizationComparisonState, OptimizationSnapshot, OverlayConfig } from '../src/types/ipc';
 import { runPowerShell, sendProgress } from './ps';
 import { getSystemInfo, getLiveMetrics, checkWindowsUpdate, scanDrivers } from './system';
 import { scanUpgradableApps, upgradeApps, installApps } from './winget';
@@ -17,6 +17,8 @@ let tray: Tray | null = null;
 let isQuitting = false;
 let registeredToggleHotkey: string | null = null;
 let registeredResetHotkey: string | null = null;
+const isAutoStart = process.argv.includes('--autostart');
+const AUTOSTART_TASK_NAME = 'HQ Tech Control Center';
 
 const ONE_DAY_MS = 24 * 60 * 60 * 1000;
 const WEEKLY_INTERVAL_MS = 7 * ONE_DAY_MS;
@@ -29,6 +31,10 @@ interface SchedulerState {
   lastUpdateNotifiedAt?: number;
   lastWeeklyNotifiedAt?: number;
   lastDeepNotifiedAt?: number;
+  autoStartConfigured?: boolean;
+  autoStartEnabled?: boolean;
+  autoCheckAppUpdates?: boolean;
+  notificationsEnabled?: boolean;
 }
 
 function getSchedulerStatePath(): string {
@@ -58,6 +64,55 @@ function writeSchedulerState(patch: Partial<SchedulerState>): void {
   }
 }
 
+function isAutoStartTaskRegistered(): boolean {
+  try {
+    const res = spawnSync('schtasks', ['/Query', '/TN', AUTOSTART_TASK_NAME], { windowsHide: true });
+    return res.status === 0;
+  } catch {
+    return false;
+  }
+}
+
+function getAutoStartStatus(): boolean {
+  if (!app.isPackaged) {
+    return Boolean(readSchedulerState().autoStartEnabled);
+  }
+  if (isAutoStartTaskRegistered()) return true;
+  return app.getLoginItemSettings({ args: ['--autostart'] }).openAtLogin;
+}
+
+function setAutoStartEnabled(enabled: boolean): boolean {
+  writeSchedulerState({ autoStartConfigured: true, autoStartEnabled: enabled });
+
+  if (app.isPackaged) {
+    if (enabled) {
+      const taskCmd = `"${process.execPath}" --autostart`;
+      const res = spawnSync(
+        'schtasks',
+        ['/Create', '/TN', AUTOSTART_TASK_NAME, '/TR', taskCmd, '/SC', 'ONLOGON', '/RL', 'HIGHEST', '/F'],
+        { windowsHide: true }
+      );
+      if (res.status !== 0) {
+        app.setLoginItemSettings({
+          openAtLogin: true,
+          path: process.execPath,
+          args: ['--autostart']
+        });
+      }
+    } else {
+      spawnSync('schtasks', ['/Delete', '/TN', AUTOSTART_TASK_NAME, '/F'], { windowsHide: true });
+      app.setLoginItemSettings({ openAtLogin: false });
+    }
+  }
+
+  const current = getAutoStartStatus();
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send('mw:auto-start-changed', current);
+  }
+  updateTrayMenu();
+  return current;
+}
+
 function isRunningAsAdmin(): boolean {
   try {
     const res = spawnSync('net', ['session'], { windowsHide: true });
@@ -82,8 +137,38 @@ function sendTrayAction(action: 'upgrade-all' | 'run-weekly' | 'run-deep' | 'che
   }
 }
 
+function getAppSettings(): AppSettings {
+  const state = readSchedulerState();
+  return {
+    autoStartEnabled: getAutoStartStatus(),
+    autoCheckAppUpdates: state.autoCheckAppUpdates !== false,
+    notificationsEnabled: state.notificationsEnabled !== false,
+    appVersion: app.getVersion()
+  };
+}
+
+function updateAppSettings(
+  patch: Partial<Pick<AppSettings, 'autoStartEnabled' | 'autoCheckAppUpdates' | 'notificationsEnabled'>>
+): AppSettings {
+  if (patch.autoStartEnabled !== undefined) {
+    setAutoStartEnabled(patch.autoStartEnabled);
+  }
+  const statePatch: Partial<SchedulerState> = {};
+  if (patch.autoCheckAppUpdates !== undefined) {
+    statePatch.autoCheckAppUpdates = patch.autoCheckAppUpdates;
+  }
+  if (patch.notificationsEnabled !== undefined) {
+    statePatch.notificationsEnabled = patch.notificationsEnabled;
+  }
+  if (Object.keys(statePatch).length > 0) {
+    writeSchedulerState(statePatch);
+  }
+  return getAppSettings();
+}
+
 function showAppNotification(title: string, body: string, onClick?: () => void): void {
   if (!Notification.isSupported()) return;
+  if (readSchedulerState().notificationsEnabled === false) return;
   const iconPath = resolveAppIcon();
   const notif = new Notification({
     title,
@@ -119,6 +204,7 @@ function createWindow(): void {
     height: 840,
     minWidth: 1024,
     minHeight: 700,
+    show: !isAutoStart,
     backgroundColor: '#0B0D10',
     icon: resolveAppIcon(),
     title: 'HQ Tech Control Center',
@@ -137,7 +223,9 @@ function createWindow(): void {
   });
 
   mainWindow.removeMenu();
-  mainWindow.maximize();
+  if (!isAutoStart) {
+    mainWindow.maximize();
+  }
 
   mainWindow.on('close', (event) => {
     if (!isQuitting) {
@@ -517,12 +605,8 @@ async function runOptimizationTasks(
   return { success: true, logPath };
 }
 
-function createTray(): void {
-  if (tray) return;
-  const iconPath = resolveAppIcon();
-  const icon = iconPath ? nativeImage.createFromPath(iconPath) : nativeImage.createEmpty();
-  tray = new Tray(icon);
-  tray.setToolTip('HQ Tech Control Center');
+function updateTrayMenu(): void {
+  if (!tray) return;
 
   const menu = Menu.buildFromTemplate([
     {
@@ -534,6 +618,14 @@ function createTray(): void {
       click: () => {
         const current = readOverlayConfig();
         applyOverlayConfig({ ...current, enabled: !current.enabled });
+      }
+    },
+    {
+      label: 'Iniciar com o Windows',
+      type: 'checkbox',
+      checked: getAutoStartStatus(),
+      click: (menuItem) => {
+        setAutoStartEnabled(menuItem.checked);
       }
     },
     { type: 'separator' },
@@ -560,6 +652,16 @@ function createTray(): void {
   ]);
 
   tray.setContextMenu(menu);
+}
+
+function createTray(): void {
+  if (tray) return;
+  const iconPath = resolveAppIcon();
+  const icon = iconPath ? nativeImage.createFromPath(iconPath) : nativeImage.createEmpty();
+  tray = new Tray(icon);
+  tray.setToolTip('HQ Tech Control Center');
+
+  updateTrayMenu();
   tray.on('click', () => showMainWindow());
   tray.on('double-click', () => showMainWindow());
 }
@@ -666,67 +768,121 @@ function isNewerVersion(latestRaw: string, currentRaw: string): boolean {
   return false;
 }
 
-async function checkForAppUpdate(notifyIfAvailable = true): Promise<AppUpdateInfo> {
-  const currentVersion = app.getVersion();
-  try {
-    const res = await net.fetch(GITHUB_LATEST_RELEASE_API, {
-      headers: {
-        'User-Agent': 'HQ-Tech-Control-Center-Updater',
-        Accept: 'application/vnd.github+json'
+let inFlightAppUpdate: Promise<AppUpdateInfo> | null = null;
+
+async function checkForAppUpdate(notifyIfAvailable = true, autoDownload = true): Promise<AppUpdateInfo> {
+  if (inFlightAppUpdate) return inFlightAppUpdate;
+
+  inFlightAppUpdate = (async (): Promise<AppUpdateInfo> => {
+    const currentVersion = app.getVersion();
+    try {
+      const res = await net.fetch(GITHUB_LATEST_RELEASE_API, {
+        headers: {
+          'User-Agent': 'HQ-Tech-Control-Center-Updater',
+          Accept: 'application/vnd.github+json'
+        }
+      });
+      if (!res.ok) {
+        return { available: false, currentVersion };
       }
-    });
-    if (!res.ok) {
-      return { available: false, currentVersion };
-    }
-    const data = (await res.json()) as {
-      tag_name?: string;
-      name?: string;
-      html_url?: string;
-      assets?: { name?: string; browser_download_url?: string }[];
-    };
-    const latestVersion = (data.tag_name || '').replace(/^v/i, '');
-    if (!latestVersion || !isNewerVersion(latestVersion, currentVersion)) {
-      return { available: false, currentVersion, latestVersion };
-    }
+      const data = (await res.json()) as {
+        tag_name?: string;
+        name?: string;
+        html_url?: string;
+        assets?: { name?: string; size?: number; browser_download_url?: string }[];
+      };
+      const latestVersion = (data.tag_name || '').replace(/^v/i, '');
+      if (!latestVersion || !isNewerVersion(latestVersion, currentVersion)) {
+        return { available: false, currentVersion, latestVersion };
+      }
 
-    const exeAsset = (data.assets || []).find(
-      (a) => a.name && a.name.toLowerCase().endsWith('.exe') && a.browser_download_url
-    );
-
-    const info: AppUpdateInfo = {
-      available: true,
-      currentVersion,
-      latestVersion,
-      releaseName: data.name || `HQ Tech Control Center v${latestVersion}`,
-      downloadUrl: exeAsset?.browser_download_url || data.html_url,
-      releaseUrl: data.html_url
-    };
-
-    if (mainWindow && !mainWindow.isDestroyed()) {
-      mainWindow.webContents.send('mw:app-update-available', info);
-    }
-    if (notifyIfAvailable) {
-      showAppNotification(
-        `Nova Atualização: v${latestVersion} • HQ Tech`,
-        'Uma nova versão do HQ Tech Control Center está disponível. Clique para atualizar.'
+      const exeAsset = (data.assets || []).find(
+        (a) => a.name && a.name.toLowerCase().endsWith('.exe') && a.browser_download_url
       );
+
+      let downloaded = false;
+      let localInstallerPath: string | undefined;
+
+      if (autoDownload && exeAsset?.browser_download_url) {
+        const safeVer = latestVersion.replace(/[^a-zA-Z0-9._-]/g, '');
+        const targetPath = path.join(os.tmpdir(), `HQ-Tech-Control-Center-Setup-${safeVer}.exe`);
+        const expectedSize = Number(exeAsset.size) || 0;
+
+        try {
+          if (
+            fs.existsSync(targetPath) &&
+            (expectedSize > 0 ? fs.statSync(targetPath).size === expectedSize : fs.statSync(targetPath).size > 10_000_000)
+          ) {
+            downloaded = true;
+            localInstallerPath = targetPath;
+          } else {
+            const dlRes = await net.fetch(exeAsset.browser_download_url, {
+              headers: { 'User-Agent': 'HQ-Tech-Control-Center-Updater' }
+            });
+            if (dlRes.ok) {
+              const arrayBuf = await dlRes.arrayBuffer();
+              const partPath = `${targetPath}.part`;
+              fs.writeFileSync(partPath, Buffer.from(arrayBuf));
+              fs.renameSync(partPath, targetPath);
+              downloaded = true;
+              localInstallerPath = targetPath;
+            }
+          }
+        } catch (err) {
+          console.warn('[Updater] Auto-download failed, falling back to manual download:', err);
+        }
+      }
+
+      const info: AppUpdateInfo = {
+        available: true,
+        currentVersion,
+        latestVersion,
+        releaseName: data.name || `HQ Tech Control Center v${latestVersion}`,
+        downloadUrl: exeAsset?.browser_download_url || data.html_url,
+        releaseUrl: data.html_url,
+        downloaded,
+        localInstallerPath
+      };
+
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send('mw:app-update-available', info);
+      }
+      if (notifyIfAvailable) {
+        showAppNotification(
+          `Nova Atualização: v${latestVersion} • HQ Tech`,
+          downloaded
+            ? 'A nova versão já foi baixada. Reinicie o aplicativo para atualizar.'
+            : 'Uma nova versão do HQ Tech Control Center está disponível. Clique para atualizar.'
+        );
+      }
+      return info;
+    } catch {
+      return { available: false, currentVersion };
+    } finally {
+      inFlightAppUpdate = null;
     }
-    return info;
-  } catch {
-    return { available: false, currentVersion };
-  }
+  })();
+
+  return inFlightAppUpdate;
 }
 
 async function downloadAndInstallAppUpdate(
-  downloadUrl: string
+  downloadUrlOrLocalPath: string
 ): Promise<{ success: boolean; error?: string }> {
   try {
-    if (!downloadUrl.toLowerCase().endsWith('.exe')) {
-      await shell.openExternal(downloadUrl);
+    if (downloadUrlOrLocalPath && fs.existsSync(downloadUrlOrLocalPath) && downloadUrlOrLocalPath.toLowerCase().endsWith('.exe')) {
+      spawn(downloadUrlOrLocalPath, [], { detached: true, stdio: 'ignore' }).unref();
+      isQuitting = true;
+      setTimeout(() => app.quit(), 600);
       return { success: true };
     }
 
-    const res = await net.fetch(downloadUrl, {
+    if (!downloadUrlOrLocalPath.toLowerCase().endsWith('.exe')) {
+      await shell.openExternal(downloadUrlOrLocalPath);
+      return { success: true };
+    }
+
+    const res = await net.fetch(downloadUrlOrLocalPath, {
       headers: { 'User-Agent': 'HQ-Tech-Control-Center-Updater' }
     });
     if (!res.ok) {
@@ -753,8 +909,23 @@ app.setName('HQ Tech Control Center');
 app.setAppUserModelId('com.hqtech.controlcenter');
 
 app.whenReady().then(async () => {
-  // Auto-elevation disabled for local non-admin testing.
-  // Users can still elevate manually via the "Reiniciar como Admin" button (mw:relaunch-admin).
+  // Packaged builds run elevated by default (requireAdministrator in manifest + fallback here).
+  // Unpackaged local dev skips auto-elevation so restricted non-admin machines can run/test freely.
+  if (app.isPackaged && !isRunningAsAdmin()) {
+    const exePath = process.execPath.replace(/'/g, "''");
+    const rawArgs = process.argv.slice(1);
+    const argClause =
+      rawArgs.length > 0
+        ? `-ArgumentList @(${rawArgs.map((a) => `'${a.replace(/'/g, "''")}'`).join(', ')})`
+        : '';
+    try {
+      await runPowerShell(`Start-Process -FilePath '${exePath}' ${argClause} -Verb RunAs`, 15000);
+      app.quit();
+      return;
+    } catch {
+      // If user cancels UAC, continue in standard mode with manual elevate option in Settings
+    }
+  }
 
   ipcMain.handle('mw:get-system-info', () => getSystemInfo(false));
   ipcMain.handle('mw:get-live-metrics', () => getLiveMetrics());
@@ -873,6 +1044,17 @@ app.whenReady().then(async () => {
   ipcMain.handle('mw:set-overlay-preview', (_event, active: boolean) => {
     overlayTelemetry.setDemand('preview', Boolean(active));
   });
+  ipcMain.handle('mw:get-auto-start', () => getAutoStartStatus());
+  ipcMain.handle('mw:set-auto-start', (_event, enabled: boolean) => setAutoStartEnabled(Boolean(enabled)));
+  ipcMain.handle('mw:get-app-settings', () => getAppSettings());
+  ipcMain.handle(
+    'mw:set-app-settings',
+    (_event, patch: Partial<Pick<AppSettings, 'autoStartEnabled' | 'autoCheckAppUpdates' | 'notificationsEnabled'>>) =>
+      updateAppSettings(patch)
+  );
+  ipcMain.handle('mw:open-logs-dir', async () => {
+    await shell.openPath(app.getPath('userData'));
+  });
 
   overlayTelemetry.subscribe((metrics) => {
     if (overlayWindow && !overlayWindow.isDestroyed()) {
@@ -909,9 +1091,15 @@ app.whenReady().then(async () => {
   createTray();
   applyOverlayConfig(readOverlayConfig());
 
+  if (app.isPackaged && !readSchedulerState().autoStartConfigured) {
+    setAutoStartEnabled(true);
+  }
+
   setTimeout(() => {
     runScheduledMaintenanceChecks();
-    checkForAppUpdate(true);
+    if (getAppSettings().autoCheckAppUpdates) {
+      checkForAppUpdate(true, true);
+    }
   }, 15000);
 
   setInterval(() => {
@@ -919,7 +1107,9 @@ app.whenReady().then(async () => {
   }, 60 * 60 * 1000);
 
   setInterval(() => {
-    checkForAppUpdate(true);
+    if (getAppSettings().autoCheckAppUpdates) {
+      checkForAppUpdate(true, true);
+    }
   }, 6 * 60 * 60 * 1000);
 });
 

@@ -170,6 +170,15 @@ export interface AppUpdateInfo {
   releaseName?: string;
   downloadUrl?: string;
   releaseUrl?: string;
+  downloaded?: boolean;
+  localInstallerPath?: string;
+}
+
+export interface AppSettings {
+  autoStartEnabled: boolean;
+  autoCheckAppUpdates: boolean;
+  notificationsEnabled: boolean;
+  appVersion: string;
 }
 
 export type OverlayPosition =

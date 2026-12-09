@@ -7,6 +7,7 @@ import {
   TaskProgressEvent,
   OptimizationComparisonState,
   AppUpdateInfo,
+  AppSettings,
   OverlayConfig,
   OverlayMetrics,
   InstalledAppItem,
@@ -67,6 +68,14 @@ declare global {
       stopStressTests: () => Promise<void>;
       onStressProgress: (callback: (event: StressProgressEvent) => void) => () => void;
       getStressTelemetry: () => Promise<StressTelemetry>;
+      getAutoStart: () => Promise<boolean>;
+      setAutoStart: (enabled: boolean) => Promise<boolean>;
+      getAppSettings: () => Promise<AppSettings>;
+      setAppSettings: (
+        patch: Partial<Pick<AppSettings, 'autoStartEnabled' | 'autoCheckAppUpdates' | 'notificationsEnabled'>>
+      ) => Promise<AppSettings>;
+      openLogsDir: () => Promise<void>;
+      onAutoStartChanged: (callback: (enabled: boolean) => void) => () => void;
     };
   }
 }

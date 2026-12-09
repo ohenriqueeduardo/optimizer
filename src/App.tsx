@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Download, Flame, Gauge, Monitor, RefreshCw, RotateCcw, Trash2, Wrench } from 'lucide-react';
 import {
+  AppSettings,
   AppUpdateInfo,
   DriverScanResult,
   InstalledAppItem,
@@ -24,6 +25,7 @@ import { DriversView } from './components/DriversView';
 import { OverlayView } from './components/OverlayView';
 import { StressTestView } from './components/StressTestView';
 import { UninstallerView } from './components/UninstallerView';
+import { SettingsView } from './components/SettingsView';
 
 function toggleId(id: string, setter: React.Dispatch<React.SetStateAction<string[]>>) {
   setter((prev) => (prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]));
@@ -61,6 +63,13 @@ export default function App() {
   const [appUpdateError, setAppUpdateError] = useState<string | null>(null);
   const [overlayConfig, setOverlayConfig] = useState<OverlayConfig | null>(null);
   const [overlayMetrics, setOverlayMetrics] = useState<OverlayMetrics | null>(null);
+  const [appSettings, setAppSettings] = useState<AppSettings>({
+    autoStartEnabled: true,
+    autoCheckAppUpdates: true,
+    notificationsEnabled: true,
+    appVersion: '2.8.0'
+  });
+  const [updatePopupDismissed, setUpdatePopupDismissed] = useState(false);
   const trayHandlerRef = useRef<(action: 'upgrade-all' | 'run-weekly' | 'run-deep' | 'check-updates') => void>(() => {});
 
   async function refreshSystemInfo() {
@@ -133,9 +142,20 @@ export default function App() {
       .catch(() => undefined);
 
     window.mwApi
-      .checkAppUpdate()
-      .then((info) => {
-        if (info?.available) setAppUpdate(info);
+      .getAppSettings()
+      .then((settings) => {
+        setAppSettings(settings);
+        if (settings.autoCheckAppUpdates) {
+          window.mwApi
+            .checkAppUpdate()
+            .then((info) => {
+              if (info?.available) {
+                setAppUpdate(info);
+                setUpdatePopupDismissed(false);
+              }
+            })
+            .catch(() => undefined);
+        }
       })
       .catch(() => undefined);
 
@@ -146,13 +166,20 @@ export default function App() {
 
     const unsubOverlayCfg = window.mwApi.onOverlayConfig((cfg) => setOverlayConfig(cfg));
     const unsubOverlayMetrics = window.mwApi.onOverlayMetrics((m) => setOverlayMetrics(m));
+    const unsubAutoStart = window.mwApi.onAutoStartChanged((enabled) =>
+      setAppSettings((prev) => ({ ...prev, autoStartEnabled: enabled }))
+    );
     const unsubUpdate = window.mwApi.onAppUpdateAvailable((info) => {
-      if (info?.available) setAppUpdate(info);
+      if (info?.available) {
+        setAppUpdate(info);
+        setUpdatePopupDismissed(false);
+      }
     });
 
     return () => {
       unsubOverlayCfg();
       unsubOverlayMetrics();
+      unsubAutoStart();
       unsubUpdate();
     };
   }, []);
@@ -247,7 +274,10 @@ export default function App() {
       const info = await window.mwApi.checkAppUpdate();
       if (info?.available) {
         setAppUpdate(info);
-        setAppUpdateStatusText(`Nova versão: v${info.latestVersion}`);
+        setUpdatePopupDismissed(false);
+        setAppUpdateStatusText(
+          info.downloaded ? `Pronta para instalar: v${info.latestVersion}` : `Nova versão: v${info.latestVersion}`
+        );
       } else {
         setAppUpdateStatusText(`Atualizado (v${info?.currentVersion || '2.6.0'})`);
         setTimeout(() => setAppUpdateStatusText(null), 4000);
@@ -257,6 +287,18 @@ export default function App() {
       setTimeout(() => setAppUpdateStatusText(null), 4000);
     } finally {
       setCheckingAppUpdate(false);
+    }
+  }
+
+  async function handleInstallAppUpdate() {
+    const target = appUpdate?.localInstallerPath || appUpdate?.downloadUrl;
+    if (!target || installingAppUpdate) return;
+    setAppUpdateError(null);
+    setInstallingAppUpdate(true);
+    const res = await window.mwApi.installAppUpdate(target);
+    if (!res.success) {
+      setInstallingAppUpdate(false);
+      setAppUpdateError(res.error || 'Falha ao instalar atualização.');
     }
   }
 
@@ -372,16 +414,17 @@ export default function App() {
         activeTab={activeTab}
         navItems={navItems}
         sysInfo={sysInfo}
-        checkingAppUpdate={checkingAppUpdate}
-        appUpdateStatusText={appUpdateStatusText}
+        hasAppUpdate={Boolean(appUpdate?.available)}
         onSelectTab={handleSelectTab}
-        onCheckAppUpdate={handleCheckAppUpdate}
-        onRelaunchAdmin={() => window.mwApi.relaunchAsAdmin()}
       />
 
       <main className="main-viewport">
         <TopBar
-          pageTitle={navItems.find((n) => n.key === activeTab)?.label || 'Visão Geral'}
+          pageTitle={
+            activeTab === 'settings'
+              ? 'Configurações'
+              : navItems.find((n) => n.key === activeTab)?.label || 'Visão Geral'
+          }
           sysInfo={sysInfo}
         />
 
@@ -508,6 +551,25 @@ export default function App() {
             )}
 
             {activeTab === 'stress' && <StressTestView />}
+
+            {activeTab === 'settings' && (
+              <SettingsView
+                settings={appSettings}
+                sysInfo={sysInfo}
+                appUpdate={appUpdate}
+                checkingAppUpdate={checkingAppUpdate}
+                appUpdateStatusText={appUpdateStatusText}
+                installingAppUpdate={installingAppUpdate}
+                onUpdateSettings={async (patch) => {
+                  const next = await window.mwApi.setAppSettings(patch);
+                  setAppSettings(next);
+                }}
+                onCheckAppUpdate={handleCheckAppUpdate}
+                onInstallAppUpdate={handleInstallAppUpdate}
+                onRelaunchAdmin={() => window.mwApi.relaunchAsAdmin()}
+                onOpenLogsDir={() => window.mwApi.openLogsDir()}
+              />
+            )}
           </div>
         </div>
 
@@ -519,7 +581,7 @@ export default function App() {
         />
       </main>
 
-      {appUpdate && appUpdate.available && (
+      {appUpdate && appUpdate.available && !updatePopupDismissed && (
         <div
           className="fixed inset-0 flex items-center justify-center p-4"
           style={{
@@ -540,13 +602,19 @@ export default function App() {
               </div>
               <div>
                 <span className="text-[11px] font-mono font-bold text-cyan-300">
-                  NOVA VERSÃO DISPONÍVEL
+                  {appUpdate.downloaded ? 'ATUALIZAÇÃO PRONTA PARA INSTALAR' : 'NOVA VERSÃO DISPONÍVEL'}
                 </span>
                 <h3 className="text-lg font-bold text-cyan-300 font-display">
                   {appUpdate.releaseName || `HQ Tech Control Center v${appUpdate.latestVersion}`}
                 </h3>
               </div>
             </div>
+
+            <p className="text-xs text-slate-300 leading-relaxed">
+              {appUpdate.downloaded
+                ? 'A nova versão já foi baixada automaticamente. Reinicie o aplicativo para concluir a atualização.'
+                : 'Uma nova versão está disponível. Clique abaixo para baixar e atualizar o aplicativo.'}
+            </p>
 
             <div className="p-3.5 rounded-xl bg-slate-950/70 border border-slate-800 text-xs font-mono text-slate-300 flex items-center justify-between">
               <span>Versão atual: v{appUpdate.currentVersion}</span>
@@ -563,28 +631,23 @@ export default function App() {
               <button
                 type="button"
                 disabled={installingAppUpdate}
-                onClick={() => setAppUpdate(null)}
+                onClick={() => setUpdatePopupDismissed(true)}
                 className="flex-1 py-2.5 px-4 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold"
               >
                 Depois
               </button>
               <button
                 type="button"
-                disabled={installingAppUpdate || !appUpdate.downloadUrl}
-                onClick={async () => {
-                  if (!appUpdate.downloadUrl) return;
-                  setAppUpdateError(null);
-                  setInstallingAppUpdate(true);
-                  const res = await window.mwApi.installAppUpdate(appUpdate.downloadUrl);
-                  if (!res.success) {
-                    setInstallingAppUpdate(false);
-                    setAppUpdateError(res.error || 'Falha ao instalar atualização.');
-                  }
-                }}
+                disabled={installingAppUpdate || (!appUpdate.localInstallerPath && !appUpdate.downloadUrl)}
+                onClick={handleInstallAppUpdate}
                 className="flex-1 py-2.5 px-4 rounded-xl btn-cyan-gradient text-xs font-bold flex items-center justify-center gap-2 shadow-lg"
               >
-                <Download className={`w-3.5 h-3.5 ${installingAppUpdate ? 'animate-pulse' : ''}`} />
-                {installingAppUpdate ? 'Baixando...' : 'Atualizar Agora'}
+                <RotateCcw className={`w-3.5 h-3.5 ${installingAppUpdate ? 'animate-spin' : ''}`} />
+                {installingAppUpdate
+                  ? 'Reiniciando...'
+                  : appUpdate.downloaded
+                  ? 'Reiniciar e Atualizar'
+                  : 'Atualizar Agora'}
               </button>
             </div>
           </div>

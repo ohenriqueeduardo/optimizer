@@ -2,7 +2,16 @@
 
 > **Suíte completa de otimização, manutenção, gerenciamento de aplicativos e diagnóstico de drivers para Windows 11.**
 
-Desenvolvido por **Henrique Eduardo (HQ Tech)** — Versão atual: **v2.7.0**
+Desenvolvido por **Henrique Eduardo (HQ Tech)** — Versão atual: **v2.8.0**
+
+---
+
+## Novidades da Versão v2.8.0
+
+- **Nova Aba de Configurações:** centraliza em um único lugar no rodapé da barra lateral o controle de **Iniciar com o Windows**, **Privilégios de Administrador**, **Atualizações Automáticas**, **Notificações na Área de Trabalho** e **Pasta de Logs/Dados**, com switches animados estilo Apple.
+- **Inicialização Automática com o Windows:** o aplicativo agora se registra automaticamente no **Agendador de Tarefas do Windows** (`ONLOGON` com privilégio elevado `/RL HIGHEST`), iniciando junto com o sistema em segundo plano na bandeja do sistema (System Tray) sem bloqueio de UAC, e limpando o registro na desinstalação.
+- **Auto-Atualização com Download Automático ao Abrir:** ao iniciar o aplicativo, caso exista uma nova release no GitHub, o instalador `.exe` é baixado automaticamente em segundo plano e um pop-up é exibido para **Reiniciar e Atualizar** imediatamente.
+- **Padrões Ativos:** atualização automática, notificações na área de trabalho e execução elevada no build instalado habilitados por padrão.
 
 ---
 

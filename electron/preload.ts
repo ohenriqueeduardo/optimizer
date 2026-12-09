@@ -7,6 +7,7 @@ import {
   TaskProgressEvent,
   OptimizationComparisonState,
   AppUpdateInfo,
+  AppSettings,
   OverlayConfig,
   OverlayMetrics,
   InstalledAppItem,
@@ -94,5 +95,17 @@ contextBridge.exposeInMainWorld('mwApi', {
     ipcRenderer.on('mw:stress-progress', listener);
     return () => ipcRenderer.removeListener('mw:stress-progress', listener);
   },
-  getStressTelemetry: (): Promise<StressTelemetry> => ipcRenderer.invoke('mw:get-stress-telemetry')
+  getStressTelemetry: (): Promise<StressTelemetry> => ipcRenderer.invoke('mw:get-stress-telemetry'),
+  getAutoStart: (): Promise<boolean> => ipcRenderer.invoke('mw:get-auto-start'),
+  setAutoStart: (enabled: boolean): Promise<boolean> => ipcRenderer.invoke('mw:set-auto-start', enabled),
+  getAppSettings: (): Promise<AppSettings> => ipcRenderer.invoke('mw:get-app-settings'),
+  setAppSettings: (
+    patch: Partial<Pick<AppSettings, 'autoStartEnabled' | 'autoCheckAppUpdates' | 'notificationsEnabled'>>
+  ): Promise<AppSettings> => ipcRenderer.invoke('mw:set-app-settings', patch),
+  openLogsDir: (): Promise<void> => ipcRenderer.invoke('mw:open-logs-dir'),
+  onAutoStartChanged: (callback: (enabled: boolean) => void) => {
+    const listener = (_event: unknown, enabled: boolean) => callback(enabled);
+    ipcRenderer.on('mw:auto-start-changed', listener);
+    return () => ipcRenderer.removeListener('mw:auto-start-changed', listener);
+  }
 });

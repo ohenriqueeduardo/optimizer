@@ -4,3 +4,11 @@
     Abort
   ${EndIf}
 !macroend
+
+!macro customInstall
+  nsExec::ExecToLog 'schtasks /Create /TN "HQ Tech Control Center" /TR "\"$INSTDIR\HQ Tech Control Center.exe\" --autostart" /SC ONLOGON /RL HIGHEST /F'
+!macroend
+
+!macro customUnInstall
+  nsExec::ExecToLog 'schtasks /Delete /TN "HQ Tech Control Center" /F'
+!macroend
