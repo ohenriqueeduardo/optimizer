@@ -249,8 +249,77 @@ test('parseSmartCtlJson classifies high-wear NVMe as Atenção and media errors 
   assert.equal(critRes.healthStatus, 'Crítico');
 });
 
-test('parseSmartCtlJson returns null on malformed or empty payloads', () => {
+test('parseSmartCtlJson returns null on malformed, empty, or unreadable device payloads', () => {
   assert.equal(parseSmartCtlJson(''), null);
   assert.equal(parseSmartCtlJson('{invalid'), null);
   assert.equal(parseSmartCtlJson('{}'), null);
+  assert.equal(
+    parseSmartCtlJson(
+      JSON.stringify({
+        device: { name: '/dev/sdb', info_name: '/dev/sdb [SAT]', type: 'sat' },
+        smartctl: {
+          exit_status: 2,
+          messages: [{ severity: 'error', string: 'Read Device Identity failed: scsi error' }],
+        },
+      })
+    ),
+    null
+  );
+});
+
+test('parseSmartCtlJson prioritizes normalized serial and EUI-64 over device path heuristics', () => {
+  const nvmeJson = makeNvmeJson({
+    device: { name: '/dev/nvme0', info_name: '/dev/nvme0', type: 'nvme', protocol: 'NVMe' },
+    serial_number: 'ABCD-1234 5678',
+    nvme_namespaces: [{ eui64: { oui: 0x38f601, ext_id: 0x56318a6523 } }],
+  });
+
+  // Even when /dev/nvme0 collides with another disk's letter in the map,
+  // serial (with hyphen/space stripped) must win.
+  const bySerial = parseSmartCtlJson(nvmeJson, {
+    '/dev/nvme0': 'C:',
+    ABCD12345678: 'D:',
+  });
+  assert.ok(bySerial);
+  assert.deepEqual(bySerial.driveLetters, ['D:']);
+
+  // When serial is not in map, EUI-64 must win over /dev/nvme0 collision.
+  const byEui = parseSmartCtlJson(nvmeJson, {
+    '/dev/nvme0': 'C:',
+    '38F60156318A6523': 'E:',
+  });
+  assert.ok(byEui);
+  assert.deepEqual(byEui.driveLetters, ['E:']);
+});
+
+test('parseSmartCtlJson handles SMART ID 241 Host_Writes_GiB and ID 242 Host_Reads_GiB as GiB instead of 512B LBAs', () => {
+  const payload = JSON.parse(makeSataSsdJson());
+  payload.ata_smart_attributes.table = payload.ata_smart_attributes.table.filter(
+    (attr) => attr.id !== 241
+  );
+  payload.ata_smart_attributes.table.push(
+    {
+      id: 241,
+      name: 'Host_Writes_GiB',
+      value: 100,
+      worst: 100,
+      thresh: 0,
+      when_failed: '',
+      raw: { value: 1000, string: '1000' },
+    },
+    {
+      id: 242,
+      name: 'Host_Reads_GiB',
+      value: 100,
+      worst: 100,
+      thresh: 0,
+      when_failed: '',
+      raw: { value: 2000, string: '2000' },
+    }
+  );
+
+  const result = parseSmartCtlJson(JSON.stringify(payload));
+  assert.ok(result);
+  assert.equal(result.totalWritesGB, 1073.7);
+  assert.equal(result.totalReadsGB, 2147.5);
 });

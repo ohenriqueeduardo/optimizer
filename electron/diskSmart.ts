@@ -145,11 +145,11 @@ function resolveDriveLetters(
   if (!driveLetterMap) return [];
 
   const candidateKeys: string[] = [];
-  if (payload.device?.name) candidateKeys.push(payload.device.name);
-  if (payload.device?.info_name) candidateKeys.push(payload.device.info_name);
   if (payload.serial_number) {
     const trimmedSerial = payload.serial_number.trim();
+    const hexOnly = trimmedSerial.replace(/[^0-9A-Za-z]/g, '').toUpperCase();
     candidateKeys.push(trimmedSerial, trimmedSerial.toUpperCase());
+    if (hexOnly) candidateKeys.push(hexOnly);
   }
 
   const eui64 = computeNvmeEui64(payload);
@@ -160,6 +160,9 @@ function resolveDriveLetters(
   if (payload.model_name) {
     candidateKeys.push(payload.model_name.trim());
   }
+
+  if (payload.device?.name) candidateKeys.push(payload.device.name);
+  if (payload.device?.info_name) candidateKeys.push(payload.device.info_name);
 
   for (const key of candidateKeys) {
     if (key && Object.prototype.hasOwnProperty.call(driveLetterMap, key)) {
@@ -359,17 +362,17 @@ function parseAtaSection(payload: SmartCtlPayload): {
       }
     }
     if (totalWritesGB === null) {
-      if (id === 241 || /total_lbas_written/i.test(name)) {
-        totalWritesGB = roundOneDecimal((rawValue * 512) / 1e9);
-      } else if (/host_writes_gib|lifetime_writes_gib|nand_writes_1gib/i.test(name)) {
+      if (/host_writes_gib|lifetime_writes_gib|nand_writes_1gib/i.test(name)) {
         totalWritesGB = roundOneDecimal((rawValue * 1024 * 1024 * 1024) / 1e9);
+      } else if (id === 241 || /total_lbas_written/i.test(name)) {
+        totalWritesGB = roundOneDecimal((rawValue * 512) / 1e9);
       }
     }
     if (totalReadsGB === null) {
-      if (id === 242 || /total_lbas_read/i.test(name)) {
-        totalReadsGB = roundOneDecimal((rawValue * 512) / 1e9);
-      } else if (/host_reads_gib/i.test(name)) {
+      if (/host_reads_gib|lifetime_reads_gib/i.test(name)) {
         totalReadsGB = roundOneDecimal((rawValue * 1024 * 1024 * 1024) / 1e9);
+      } else if (id === 242 || /total_lbas_read/i.test(name)) {
+        totalReadsGB = roundOneDecimal((rawValue * 512) / 1e9);
       }
     }
   }
@@ -553,8 +556,7 @@ export function parseSmartCtlJson(
   if (!payload) return null;
 
   const hasDriveIdentity = Boolean(
-    payload.device?.name ||
-      payload.model_name ||
+    payload.model_name ||
       payload.scsi_model_name ||
       payload.ata_smart_attributes ||
       payload.nvme_smart_health_information_log
