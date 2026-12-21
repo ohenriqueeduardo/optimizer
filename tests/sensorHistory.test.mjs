@@ -97,6 +97,16 @@ test('parseDaemonLine handles valid, empty, truncated, and invalid JSON lines', 
   assert.equal(parsed.sensors.length, 1);
   assert.equal(parsed.sensors[0].id, 'cpu-temp');
   assert.equal(parsed.sensors[0].value, 68.5);
+
+  const missingDeviceName = parseDaemonLine(
+    JSON.stringify({
+      ts: 1700000001000,
+      pawnIoStatus: 'active',
+      sensors: [{ id: 's1', value: 42 }],
+    })
+  );
+  assert.ok(missingDeviceName);
+  assert.equal(missingDeviceName.sensors[0].deviceName, 'Desconhecido');
 });
 
 test('detects throttling via throttled flag and >=20% clock drop under high load and high temp', () => {
@@ -133,6 +143,7 @@ test('detects throttling via throttled flag and >=20% clock drop under high load
   assert.equal(tick3.throttlingEvents.length, 1);
   assert.equal(tick3.throttlingEvents[0].kind, 'thermal');
   assert.equal(tick3.throttlingEvents[0].sensorId, 'cpu-clock');
+  assert.match(tick3.throttlingEvents[0].message, /caiu 20%.*de carga/);
 
   // Tick 4: Explicit throttled === true on GPU sensor
   const tick4 = store.ingest(
@@ -153,6 +164,7 @@ test('detects throttling via throttled flag and >=20% clock drop under high load
   assert.equal(tick4.throttlingEvents.length, 1);
   assert.equal(tick4.throttlingEvents[0].kind, 'power');
   assert.equal(tick4.throttlingEvents[0].sensorId, 'gpu-power');
+  assert.match(tick4.throttlingEvents[0].message, /throttling ativo/);
 
   // Tick 5: Normal tick returns empty per-tick throttlingEvents, while session log keeps both
   const tick5 = store.ingest(

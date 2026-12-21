@@ -114,7 +114,7 @@ function normalizeSensorReading(raw: unknown): SensorReading | null {
   const reading: SensorReading = {
     id: obj.id,
     deviceId: typeof obj.deviceId === 'string' ? obj.deviceId : '',
-    deviceName: typeof obj.deviceName === 'string' ? obj.deviceName : 'Unknown',
+    deviceName: typeof obj.deviceName === 'string' ? obj.deviceName : 'Desconhecido',
     deviceType,
     name: typeof obj.name === 'string' ? obj.name : obj.id,
     category,
@@ -403,7 +403,7 @@ export class SensorHistoryStore {
           kind: inferThrottlingKind(sensor),
           sensorId: sensor.id,
           deviceName: sensor.deviceName,
-          message: `${sensor.deviceName}: ${sensor.name} throttling active (${sensor.value}${unitSuffix})`,
+          message: `${sensor.deviceName}: ${sensor.name} com throttling ativo (${sensor.value}${unitSuffix})`,
         });
       }
 
@@ -432,7 +432,7 @@ export class SensorHistoryStore {
             kind: 'thermal',
             sensorId: sensor.id,
             deviceName: sensor.deviceName,
-            message: `${sensor.deviceName}: ${sensor.name} dropped ${dropPct}% from ${prevMax} to ${sensor.value} ${sensor.unit} at ${peaks.maxTemp}°C / ${peaks.maxLoad}% load`,
+            message: `${sensor.deviceName}: ${sensor.name} caiu ${dropPct}% (de ${prevMax} para ${sensor.value} ${sensor.unit}) a ${peaks.maxTemp}°C e ${peaks.maxLoad}% de carga`,
           });
         }
       }
