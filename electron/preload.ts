@@ -3,6 +3,8 @@ import {
   SystemInfo,
   WindowsUpdateStatus,
   DriverScanResult,
+  DriverOperationResult,
+  DriverUpdateProgressEvent,
   UpgradableApp,
   TaskProgressEvent,
   OptimizationComparisonState,
@@ -14,14 +16,40 @@ import {
   RamStressResult,
   DiskSpeedResult,
   StressProgressEvent,
-  StressTelemetry
+  StressTelemetry,
+  MwApi,
+  SensorSnapshot,
+  SensorHistoryPoint,
+  SensorTickPayload,
+  StabilityTestConfig,
+  StabilityTestProgress,
+  StabilityTestStatus,
+  GpuAdapterInfo,
+  SmartDriveInfo,
+  DiskBenchRequest,
+  DiskBenchResult
 } from '../src/types/ipc';
 
-contextBridge.exposeInMainWorld('mwApi', {
+function subscribeChannel<T>(channel: string, callback: (data: T) => void): () => void {
+  const listener = (_event: unknown, data: T) => callback(data);
+  ipcRenderer.on(channel, listener);
+  return () => ipcRenderer.removeListener(channel, listener);
+}
+
+const mwApi: MwApi = {
   getSystemInfo: (): Promise<SystemInfo> => ipcRenderer.invoke('mw:get-system-info'),
   getLiveMetrics: (): Promise<import('../src/types/ipc').LiveMetrics> => ipcRenderer.invoke('mw:get-live-metrics'),
   checkWindowsUpdate: (): Promise<WindowsUpdateStatus> => ipcRenderer.invoke('mw:check-windows-update'),
   scanDrivers: (): Promise<DriverScanResult> => ipcRenderer.invoke('mw:scan-drivers'),
+  installDrivers: (jobId: string, deviceIds?: string[]): Promise<DriverOperationResult> =>
+    ipcRenderer.invoke('mw:install-drivers', { jobId, deviceIds }),
+  rollbackDriver: (jobId: string, deviceId: string): Promise<DriverOperationResult> =>
+    ipcRenderer.invoke('mw:rollback-driver', { jobId, deviceId }),
+  onDriverProgress: (callback: (event: DriverUpdateProgressEvent) => void) => {
+    const listener = (_event: unknown, data: DriverUpdateProgressEvent) => callback(data);
+    ipcRenderer.on('mw:driver-progress', listener);
+    return () => ipcRenderer.removeListener('mw:driver-progress', listener);
+  },
   openSystemUri: (uri: string): Promise<void> => ipcRenderer.invoke('mw:open-uri', uri),
   runOptimizationTasks: (
     jobId: string,
@@ -107,5 +135,31 @@ contextBridge.exposeInMainWorld('mwApi', {
     const listener = (_event: unknown, enabled: boolean) => callback(enabled);
     ipcRenderer.on('mw:auto-start-changed', listener);
     return () => ipcRenderer.removeListener('mw:auto-start-changed', listener);
-  }
-});
+  },
+  getSensorSnapshot: (): Promise<SensorSnapshot | null> =>
+    ipcRenderer.invoke('mw:get-sensor-snapshot'),
+  getSensorHistory: (sensorId: string): Promise<SensorHistoryPoint[]> =>
+    ipcRenderer.invoke('mw:get-sensor-history', sensorId),
+  resetSensorStats: (): Promise<void> => ipcRenderer.invoke('mw:reset-sensor-stats'),
+  exportSensorsCsv: (
+    sensorIds?: string[]
+  ): Promise<{ success: boolean; filePath?: string; canceled?: boolean; error?: string }> =>
+    ipcRenderer.invoke('mw:export-sensors-csv', sensorIds),
+  installPawnIoDriver: (): Promise<{ success: boolean; message: string }> =>
+    ipcRenderer.invoke('mw:install-pawnio'),
+  onSensorTick: (callback: (payload: SensorTickPayload) => void) =>
+    subscribeChannel('mw:sensor-tick', callback),
+  startStabilityTest: (config: StabilityTestConfig): Promise<StabilityTestStatus> =>
+    ipcRenderer.invoke('mw:start-stability-test', config),
+  stopStabilityTest: (): Promise<void> => ipcRenderer.invoke('mw:stop-stability-test'),
+  getStabilityStatus: (): Promise<StabilityTestStatus> =>
+    ipcRenderer.invoke('mw:get-stability-status'),
+  onStabilityTick: (callback: (progress: StabilityTestProgress) => void) =>
+    subscribeChannel('mw:stability-tick', callback),
+  listGpuAdapters: (): Promise<GpuAdapterInfo[]> => ipcRenderer.invoke('mw:list-gpu-adapters'),
+  getSmartDrives: (): Promise<SmartDriveInfo[]> => ipcRenderer.invoke('mw:get-smart-drives'),
+  runDiskBench: (request: DiskBenchRequest): Promise<DiskBenchResult> =>
+    ipcRenderer.invoke('mw:run-disk-bench', request)
+};
+
+contextBridge.exposeInMainWorld('mwApi', mwApi);
