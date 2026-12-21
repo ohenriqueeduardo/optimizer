@@ -400,7 +400,7 @@ export async function runDiskBench(
         finish(`Falha ao iniciar o executável de benchmark: ${err.message}`);
       });
 
-      proc.on('exit', (code) => {
+      proc.on('close', (code) => {
         if (stdoutBuffer.trim().length > 0) {
           processLine(stdoutBuffer);
           stdoutBuffer = '';

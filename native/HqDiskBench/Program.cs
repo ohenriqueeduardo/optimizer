@@ -369,18 +369,18 @@ internal static class Program
         RandomAccess.SetLength(handle, sizeBytes);
 
         var buffers = new AlignedNativeMemoryManager[queueDepth];
-        for (int i = 0; i < queueDepth; i++)
-        {
-            buffers[i] = new AlignedNativeMemoryManager(blockSize, AlignmentBytes);
-            FillPseudoRandom(buffers[i].GetSpan(), (ulong)(0x9E3779B97F4A7C15UL + (ulong)i * 1337UL));
-        }
-
+        var inFlight = new List<Task>(queueDepth);
         try
         {
+            for (int i = 0; i < queueDepth; i++)
+            {
+                buffers[i] = new AlignedNativeMemoryManager(blockSize, AlignmentBytes);
+                FillPseudoRandom(buffers[i].GetSpan(), (ulong)(0x9E3779B97F4A7C15UL + (ulong)i * 1337UL));
+            }
+
             long totalBlocks = sizeBytes / blockSize;
             long nextBlock = 0;
             long completedBlocks = 0;
-            var inFlight = new List<Task>(queueDepth);
             var progressSw = Stopwatch.StartNew();
 
             while (nextBlock < totalBlocks || inFlight.Count > 0)
@@ -424,13 +424,13 @@ internal static class Program
 
             RandomAccess.FlushToDisk(handle);
         }
-        finally
+        catch
         {
-            foreach (var buf in buffers)
-            {
-                ((IDisposable)buf).Dispose();
-            }
+            await DrainAndDisposeBuffersAsync(inFlight, buffers);
+            throw;
         }
+
+        await DrainAndDisposeBuffersAsync(inFlight, buffers);
     }
 
     private static async Task<double> RunBenchmarkPhaseAsync(
@@ -510,23 +510,24 @@ internal static class Program
             workerTasks[t] = Task.Run(async () =>
             {
                 var buffers = new AlignedNativeMemoryManager[spec.QueueDepth];
-                for (int q = 0; q < spec.QueueDepth; q++)
-                {
-                    buffers[q] = new AlignedNativeMemoryManager(spec.BlockSize, AlignmentBytes);
-                    if (isWrite)
-                    {
-                        FillPseudoRandom(
-                            buffers[q].GetSpan(),
-                            (ulong)(0x517CC1B727220A95UL ^ (ulong)((threadId + 1) * 1000 + q))
-                        );
-                    }
-                }
+                var tasks = new List<Task>(spec.QueueDepth);
+                var slots = new List<int>(spec.QueueDepth);
 
                 try
                 {
+                    for (int q = 0; q < spec.QueueDepth; q++)
+                    {
+                        buffers[q] = new AlignedNativeMemoryManager(spec.BlockSize, AlignmentBytes);
+                        if (isWrite)
+                        {
+                            FillPseudoRandom(
+                                buffers[q].GetSpan(),
+                                (ulong)(0x517CC1B727220A95UL ^ (ulong)((threadId + 1) * 1000 + q))
+                            );
+                        }
+                    }
+
                     ulong rngState = (ulong)(0xA5A5A5A512345678UL ^ (ulong)((threadId + 1) * 7919));
-                    var tasks = new List<Task>(spec.QueueDepth);
-                    var slots = new List<int>(spec.QueueDepth);
 
                     void EnqueueNext(int slot)
                     {
@@ -592,13 +593,13 @@ internal static class Program
                         }
                     }
                 }
-                finally
+                catch
                 {
-                    foreach (var buf in buffers)
-                    {
-                        ((IDisposable)buf).Dispose();
-                    }
+                    await DrainAndDisposeBuffersAsync(tasks, buffers);
+                    throw;
                 }
+
+                await DrainAndDisposeBuffersAsync(tasks, buffers);
             }, passCts.Token);
         }
 
@@ -607,6 +608,31 @@ internal static class Program
 
         double elapsedSec = Math.Max(0.001, sw.Elapsed.TotalSeconds);
         return (totalBytesTransferred / 1_000_000.0) / elapsedSec;
+    }
+
+    private static async Task DrainAndDisposeBuffersAsync(
+        List<Task> remainingTasks,
+        AlignedNativeMemoryManager[] buffers)
+    {
+        if (remainingTasks.Count > 0)
+        {
+            try
+            {
+                await Task.WhenAll(remainingTasks);
+            }
+            catch
+            {
+                // Drain all pending overlapped I/O before freeing aligned native pointers
+            }
+        }
+
+        foreach (var buf in buffers)
+        {
+            if (buf is not null)
+            {
+                ((IDisposable)buf).Dispose();
+            }
+        }
     }
 
     private static void FillPseudoRandom(Span<byte> span, ulong seed)
