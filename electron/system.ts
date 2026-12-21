@@ -6,9 +6,6 @@ import {
   LiveMetrics,
   WindowsUpdateStatus,
   WindowsUpdateItem,
-  DriverScanResult,
-  DriverDeviceIssue,
-  InstalledDriverItem,
   VendorDriverPortal
 } from '../src/types/ipc';
 
@@ -198,13 +195,11 @@ function findFirstExistingPath(paths: string[]): string | undefined {
 }
 
 let cachedHardware: StaticHardwareSnapshot | null = null;
-let cachedWindowsUpdates: WindowsUpdateItem[] = [];
 let cachedWindowsUpdateStatus: WindowsUpdateStatus | null = null;
 let lastWuCheckedAt = 0;
 const WU_BACKGROUND_CACHE_MS = 10 * 60 * 1000;
 let inFlightSysInfo: Promise<SystemInfo> | null = null;
 let inFlightWU: Promise<WindowsUpdateStatus> | null = null;
-let inFlightDrivers: Promise<DriverScanResult> | null = null;
 let inFlightMetrics: Promise<LiveMetrics> | null = null;
 let lastCpuTimes: { idle: number; total: number } | null = null;
 let lastGpuUsage = 0;
@@ -511,9 +506,9 @@ export async function checkWindowsUpdate(forceRefresh = true): Promise<WindowsUp
         $searcher = $session.CreateUpdateSearcher()
         $searchResult = $searcher.Search("IsInstalled=0 and IsHidden=0")
         foreach ($upd in $searchResult.Updates) {
-          $isDrv = ($null -ne $upd.DriverModel) -or ($upd.Title -match 'Driver')
+          $isDrv = ($upd.Type -eq 2) -or ($null -ne $upd.DriverModel) -or ($upd.Title -match 'Driver')
           $kb = ''
-          if ($upd.KBArticleIDs.Count -gt 0) { $kb = "KB" + $upd.KBArticleIDs.Item(0) }
+          if (($null -ne $upd.KBArticleIDs) -and ($upd.KBArticleIDs.Count -gt 0)) { $kb = "KB" + $upd.KBArticleIDs.Item(0) }
           $updatesList += @{
             title = [string]$upd.Title
             kb = [string]$kb
@@ -527,12 +522,38 @@ export async function checkWindowsUpdate(forceRefresh = true): Promise<WindowsUp
       }
 
       $drvCount = @($updatesList | Where-Object { $_.isDriver -eq $true }).Count
+      $recentList = @()
+      try {
+        if ($searcher) {
+          $histCount = $searcher.GetTotalHistoryCount()
+          if ($histCount -gt 0) {
+            $hist = $searcher.QueryHistory(0, [Math]::Min(15, $histCount))
+            foreach ($h in $hist) {
+              if ($h.Operation -eq 1 -and $h.ResultCode -eq 2 -and $h.Title) {
+                $kbMatch = [regex]::Match([string]$h.Title, 'KB\d{6,8}')
+                $kbVal = if ($kbMatch.Success) { $kbMatch.Value } else { '' }
+                $isDrvHist = ($h.Title -match 'Driver') -or ($h.Title -match 'AMD|NVIDIA|Intel|Realtek')
+                $dateStr = try { ([datetime]$h.Date).ToLocalTime().ToString('dd/MM/yyyy') } catch { '' }
+                $recentList += @{
+                  title = [string]$h.Title
+                  kb = [string]$kbVal
+                  installedAt = $dateStr
+                  isDriver = [bool]$isDrvHist
+                }
+                if ($recentList.Count -ge 3) { break }
+              }
+            }
+          }
+        }
+      } catch {}
+
       @{
         checkedAt = (Get-Date).ToString('HH:mm:ss')
         pendingCount = $updatesList.Count
         driverUpdatesCount = $drvCount
         rebootRequired = [bool]$rebootRequired
         updates = $updatesList
+        recentUpdates = $recentList
         error = $errMsg
       } | ConvertTo-Json -Depth 4 -Compress
     `;
@@ -545,13 +566,18 @@ export async function checkWindowsUpdate(forceRefresh = true): Promise<WindowsUp
         : parsed.updates
         ? [parsed.updates]
         : [];
-      cachedWindowsUpdates = updates;
+      const recentUpdates = Array.isArray(parsed.recentUpdates)
+        ? parsed.recentUpdates
+        : parsed.recentUpdates
+        ? [parsed.recentUpdates]
+        : [];
       const result: WindowsUpdateStatus = {
         checkedAt: parsed.checkedAt || new Date().toLocaleTimeString(),
         pendingCount: updates.length,
         driverUpdatesCount: Number(parsed.driverUpdatesCount) || 0,
         rebootRequired: !!parsed.rebootRequired,
         updates,
+        recentUpdates,
         error: parsed.error || undefined
       };
       if (!result.error) {
@@ -574,78 +600,4 @@ export async function checkWindowsUpdate(forceRefresh = true): Promise<WindowsUp
   })();
 
   return inFlightWU;
-}
-
-export async function scanDrivers(): Promise<DriverScanResult> {
-  if (inFlightDrivers) return inFlightDrivers;
-
-  inFlightDrivers = (async (): Promise<DriverScanResult> => {
-    try {
-      const psScript = `
-        $ProgressPreference = 'SilentlyContinue'
-        $ErrorActionPreference = 'SilentlyContinue'
-        $issues = @(Get-CimInstance Win32_PnPEntity | Where-Object { $_.ConfigManagerErrorCode -ne 0 -and $null -ne $_.ConfigManagerErrorCode } | ForEach-Object {
-          @{
-            name = [string]$_.Name
-            deviceId = [string]$_.DeviceID
-            status = [string]$_.Status
-            errorCode = [int]$_.ConfigManagerErrorCode
-            className = [string]$_.PNPClass
-          }
-        })
-
-        $drivers = @(Get-CimInstance Win32_PnPSignedDriver |
-          Where-Object {
-            $_.DeviceClass -in @('DISPLAY','NET','MEDIA','BLUETOOTH','USB','SCSIADAPTER','HDC') -and
-            $_.DriverVersion -and
-            $_.DeviceName -and
-            $_.DeviceName -notmatch 'WAN Miniport|Kernel Debug|Root Hub|Generic'
-          } |
-          Sort-Object -Property DeviceClass, DeviceName -Unique |
-          Select-Object -First 40 |
-          ForEach-Object {
-            $dDate = ''
-            if ($_.DriverDate) { $dDate = $_.DriverDate.ToString('yyyy-MM-dd') }
-            @{
-              deviceName = [string]$_.DeviceName
-              deviceClass = [string]$_.DeviceClass
-              driverVersion = [string]$_.DriverVersion
-              driverDate = $dDate
-              manufacturer = [string]$_.Manufacturer
-            }
-          })
-
-        @{ problemDevices = $issues; installedDrivers = $drivers } | ConvertTo-Json -Depth 4 -Compress
-      `;
-
-      const [sysInfo, scanRaw] = await Promise.all([
-        getSystemInfo(false),
-        runPowerShell(psScript, 30000).catch(() => '{"problemDevices":[],"installedDrivers":[]}')
-      ]);
-
-      const parsed = JSON.parse(scanRaw || '{"problemDevices":[],"installedDrivers":[]}');
-      const problemDevices: DriverDeviceIssue[] = Array.isArray(parsed.problemDevices)
-        ? parsed.problemDevices
-        : parsed.problemDevices
-        ? [parsed.problemDevices]
-        : [];
-      const installedDrivers: InstalledDriverItem[] = Array.isArray(parsed.installedDrivers)
-        ? parsed.installedDrivers
-        : parsed.installedDrivers
-        ? [parsed.installedDrivers]
-        : [];
-
-      return {
-        checkedAt: new Date().toLocaleTimeString(),
-        problemDevices,
-        installedDrivers,
-        pendingWindowsUpdateDrivers: cachedWindowsUpdates.filter((u) => u.isDriver),
-        vendorPortals: buildVendorDriverPortals(sysInfo)
-      };
-    } finally {
-      inFlightDrivers = null;
-    }
-  })();
-
-  return inFlightDrivers;
 }

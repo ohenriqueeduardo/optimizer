@@ -4,6 +4,12 @@ import os from 'os';
 import path from 'path';
 import { ChildProcessWithoutNullStreams, spawn } from 'child_process';
 import { OverlayConfig, OverlayMetrics } from '../src/types/ipc';
+import {
+  parsePresentMonHeader,
+  parsePresentMonSample,
+  PresentMonHeader,
+  resolvePresentMonPath
+} from './overlayUtils';
 
 export const DEFAULT_OVERLAY_CONFIG: OverlayConfig = {
   enabled: false,
@@ -21,25 +27,6 @@ export const DEFAULT_OVERLAY_CONFIG: OverlayConfig = {
   showRam: true,
   showProcessName: true
 };
-
-const EXCLUDED_PROCESSES = new Set([
-  '<unknown>',
-  'dwm.exe',
-  'explorer.exe',
-  'electron.exe',
-  'hq tech control center.exe',
-  'shellexperiencehost.exe',
-  'startmenuexperiencehost.exe',
-  'searchhost.exe',
-  'textinputhost.exe',
-  'lockapp.exe',
-  'msedgewebview2.exe',
-  'applicationframehost.exe',
-  'systemsettings.exe',
-  'taskmgr.exe',
-  'nvidia overlay.exe',
-  'nvcontainer.exe'
-]);
 
 function getOverlayConfigPath(): string {
   return path.join(app.getPath('userData'), 'overlay-config.json');
@@ -67,16 +54,6 @@ export function writeOverlayConfig(patch: Partial<OverlayConfig>): OverlayConfig
     // Ignore disk write failures
   }
   return next;
-}
-
-function resolvePresentMonPath(): string | null {
-  const candidates = [
-    path.join(__dirname, '../public/bin/PresentMon.exe'),
-    path.join(__dirname, '../dist/bin/PresentMon.exe'),
-    path.join(process.resourcesPath || '', 'public/bin/PresentMon.exe'),
-    path.join(process.resourcesPath || '', 'bin/PresentMon.exe')
-  ];
-  return candidates.find((p) => fs.existsSync(p)) || null;
 }
 
 interface CpuSample {
@@ -108,7 +85,7 @@ export class OverlayTelemetryService {
 
   private fpsStatus: OverlayMetrics['fpsStatus'] = 'idle';
   private processBuffers = new Map<number, ProcessFrameBuffer>();
-  private pmHeader: { appIdx: number; pidIdx: number; msIdx: number } | null = null;
+  private pmHeader: PresentMonHeader | null = null;
   private pmStdoutBuffer = '';
   private gpuStdoutBuffer = '';
 
@@ -345,6 +322,11 @@ export class OverlayTelemetryService {
         }
       });
 
+      this.presentMon.on('error', () => {
+        this.presentMon = null;
+        this.fpsStatus = 'unavailable';
+      });
+
       this.presentMon.on('exit', () => {
         this.presentMon = null;
       });
@@ -366,42 +348,22 @@ export class OverlayTelemetryService {
   }
 
   private parsePresentMonLine(rawLine: string): void {
-    const line = rawLine.trim();
-    if (!line) return;
-
     if (!this.pmHeader) {
-      if (line.startsWith('Application,')) {
-        const cols = line.split(',');
-        const appIdx = cols.indexOf('Application');
-        const pidIdx = cols.indexOf('ProcessID');
-        let msIdx = cols.indexOf('MsBetweenPresents');
-        if (msIdx === -1) msIdx = cols.indexOf('FrameTime');
-        if (appIdx !== -1 && pidIdx !== -1 && msIdx !== -1) {
-          this.pmHeader = { appIdx, pidIdx, msIdx };
-        }
-      }
+      this.pmHeader = parsePresentMonHeader(rawLine);
       return;
     }
 
-    const parts = line.split(',');
-    const { appIdx, pidIdx, msIdx } = this.pmHeader;
-    if (parts.length <= Math.max(appIdx, pidIdx, msIdx)) return;
-
-    const appName = parts[appIdx]?.trim();
-    if (!appName || EXCLUDED_PROCESSES.has(appName.toLowerCase())) return;
-
-    const pid = Number.parseInt(parts[pidIdx], 10);
-    const ms = Number.parseFloat(parts[msIdx]);
-    if (!Number.isFinite(pid) || !Number.isFinite(ms) || ms <= 0.4 || ms > 2000) return;
+    const sample = parsePresentMonSample(rawLine, this.pmHeader);
+    if (!sample) return;
 
     const now = Date.now();
-    let buf = this.processBuffers.get(pid);
+    let buf = this.processBuffers.get(sample.pid);
     if (!buf) {
-      buf = { name: appName, samples: [] };
-      this.processBuffers.set(pid, buf);
+      buf = { name: sample.appName, samples: [] };
+      this.processBuffers.set(sample.pid, buf);
     }
-    buf.name = appName;
-    buf.samples.push({ ts: now, ms });
+    buf.name = sample.appName;
+    buf.samples.push({ ts: now, ms: sample.ms });
     if (buf.samples.length > 600) {
       buf.samples.splice(0, buf.samples.length - 600);
     }

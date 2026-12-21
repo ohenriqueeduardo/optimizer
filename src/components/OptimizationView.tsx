@@ -117,19 +117,20 @@ export function OptimizationView({
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        {filteredTasks.map((task) => {
+        {filteredTasks.map((task, idx) => {
           const isSelected = selectedIds.includes(task.id);
           return (
             <div
               key={task.id}
               onClick={() => onToggle(task.id)}
-              className={`glass-card glass-card-interactive p-5 flex flex-col justify-between ${
+              className={`glass-card glass-card-interactive stagger-in p-5 flex flex-col justify-between ${
                 isSelected ? 'glass-card-selected' : ''
               }`}
+              style={{ '--stagger': Math.min(idx, 6) } as React.CSSProperties}
             >
               <div>
                 <div className="flex items-center justify-between gap-2 mb-2">
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-cyan-400">
+                  <span className="text-[11px] font-semibold text-cyan-400">
                     {task.category}
                   </span>
                   <div className="flex items-center gap-1.5">

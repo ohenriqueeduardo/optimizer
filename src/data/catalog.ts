@@ -530,54 +530,6 @@ export const INSTALLABLE_APPS: InstallAppItem[] = [
     note: 'Download via site oficial (arquivo .jar)'
   },
 
-  // Monitoramento de Hardware
-  {
-    id: 'cpuz',
-    name: 'CPU-Z',
-    wingetId: 'CPUID.CPU-Z',
-    category: 'Monitoramento de Hardware',
-    fallbackUrl: 'https://www.cpuid.com/softwares/cpu-z.html',
-    description: 'Diagnóstico detalhado de processador, placa-mãe e memórias RAM.',
-    silent: true
-  },
-  {
-    id: 'gpuz',
-    name: 'TechPowerUp GPU-Z',
-    wingetId: 'TechPowerUp.GPU-Z',
-    category: 'Monitoramento de Hardware',
-    fallbackUrl: 'https://www.techpowerup.com/gpuz/',
-    description: 'Informações técnicas e sensores em tempo real da placa de vídeo.',
-    silent: true
-  },
-  {
-    id: 'hwmonitor',
-    name: 'HWMonitor',
-    wingetId: 'CPUID.HWMonitor',
-    category: 'Monitoramento de Hardware',
-    fallbackUrl: 'https://www.cpuid.com/softwares/hwmonitor.html',
-    description: 'Monitoramento de temperaturas, tensões e velocidades de fans.',
-    silent: true
-  },
-  {
-    id: 'crystaldiskinfo',
-    name: 'CrystalDiskInfo',
-    wingetId: 'CrystalDewWorld.CrystalDiskInfo',
-    category: 'Monitoramento de Hardware',
-    fallbackUrl: 'https://crystalmark.info/en/software/crystaldiskinfo/',
-    description: 'Saúde S.M.A.R.T. e temperatura de SSDs NVMe, SATA e HDs.',
-    silent: true
-  },
-  {
-    id: 'gputweak3',
-    name: 'ASUS GPU Tweak III',
-    wingetId: '',
-    category: 'Monitoramento de Hardware',
-    fallbackUrl: 'https://www.asus.com/campaign/gpu-tweak-iii/',
-    description: 'Utilitário da ASUS para monitoramento, overclock e controle de fans da placa de vídeo.',
-    silent: false,
-    note: 'Download direto pelo site oficial da ASUS'
-  },
-
   // Produtividade & Office
   {
     id: 'office365',
@@ -2119,5 +2071,158 @@ export const INSTALLABLE_APPS: InstallAppItem[] = [
     fallbackUrl: 'https://www.nvaccess.org/download/',
     description: 'Leitor de tela gratuito e open-source para acessibilidade no Windows.',
     silent: true
+  }
+];
+
+export interface AppBundlePreset {
+  id: string;
+  name: string;
+  tag: string;
+  description: string;
+  appIds: string[];
+}
+
+export const APP_BUNDLES: AppBundlePreset[] = [
+  {
+    id: 'basico',
+    name: 'Essenciais & Pós-Formatação',
+    tag: 'Essenciais',
+    description: 'Tudo para PC recém-formatado: navegadores, compactadores, PDF, codecs, utilitários e todos os runtimes.',
+    appIds: [
+      'chrome',
+      'brave',
+      'winrar',
+      '7zip',
+      'vlc',
+      'klite_codecs',
+      'foxit_reader',
+      'sumatrapdf',
+      'vcredist_2015_x64',
+      'vcredist_2015_x86',
+      'vcredist_2013_x64',
+      'vcredist_2013_x86',
+      'dotnet_desktop_8',
+      'dotnet_481',
+      'edge_webview2',
+      'powertoys',
+      'everything',
+      'greenshot',
+      'qbittorrent',
+      'revo',
+      'bitwarden',
+      'whatsapp'
+    ]
+  },
+  {
+    id: 'seguranca_rede',
+    name: 'Segurança, Rede & Diagnóstico',
+    tag: 'Segurança',
+    description: 'Antimalware, cofre de senhas, VPNs, acesso remoto, análise de rede, espaço em disco e manutenção.',
+    appIds: [
+      'malwarebytes',
+      'bitwarden',
+      'keepassxc',
+      'tailscale',
+      'wireguard',
+      'anydesk',
+      'rustdesk',
+      'advanced_ip_scanner',
+      'wireshark',
+      'wiztree',
+      'revo',
+      'glary'
+    ]
+  },
+  {
+    id: 'gamer',
+    name: 'Gamer Completo',
+    tag: 'Jogos',
+    description: 'Brave, Opera GX, launchers principais, Discord, OBS Studio, Spotify, Parsec e runtimes C++ / .NET para jogos.',
+    appIds: [
+      'brave',
+      'operagx',
+      'steam',
+      'epicgames',
+      'ubisoft_connect',
+      'discord',
+      'obs_studio',
+      'spotify',
+      'parsec',
+      '7zip',
+      'vcredist_2015_x64',
+      'vcredist_2015_x86',
+      'vcredist_2013_x64',
+      'vcredist_2013_x86',
+      'dotnet_desktop_8',
+      'dotnet_481',
+      'edge_webview2'
+    ]
+  },
+  {
+    id: 'dev',
+    name: 'Desenvolvedor Pro',
+    tag: 'Dev',
+    description: 'Git, GitHub Desktop, VS Code, Cursor, Node.js LTS, Python 3, Docker, WinSCP, PuTTY, WinMerge e runtimes .NET.',
+    appIds: [
+      'git',
+      'github_desktop',
+      'vscode',
+      'cursor',
+      'nodejs_lts',
+      'python3',
+      'docker',
+      'notepadpp',
+      'winscp',
+      'putty',
+      'winmerge',
+      'powertoys',
+      '7zip',
+      'dotnet_desktop_8',
+      'dotnet_desktop_9'
+    ]
+  },
+  {
+    id: 'office',
+    name: 'Escritório & Produtividade',
+    tag: 'Trabalho',
+    description: 'Suíte Office, PDF, nuvem, e-mail, acesso remoto, comunicação e ferramentas essenciais de produtividade.',
+    appIds: [
+      'libreoffice',
+      'foxit_reader',
+      'pdf24',
+      'sumatrapdf',
+      '7zip',
+      'google_drive',
+      'onedrive',
+      'zoom',
+      'teams',
+      'whatsapp',
+      'thunderbird',
+      'anydesk',
+      'greenshot',
+      'bitwarden'
+    ]
+  },
+  {
+    id: 'midia',
+    name: 'Criador, Design & Mídia',
+    tag: 'Criação',
+    description: 'Gravação, edição de vídeo/áudio, imagem vetorial/raster, modelagem 3D e pacote completo de codecs.',
+    appIds: [
+      'obs_studio',
+      'audacity',
+      'handbrake',
+      'shotcut',
+      'vlc',
+      'klite_codecs',
+      'spotify',
+      'gimp',
+      'inkscape',
+      'paintnet',
+      'krita',
+      'sharex',
+      'blender',
+      'irfanview'
+    ]
   }
 ];

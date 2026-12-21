@@ -1,24 +1,64 @@
 import React from 'react';
 import { SystemInfo } from '../types/ipc';
+import { HqTechLogo } from './HqTechLogo';
 
 interface TopBarProps {
   pageTitle: string;
+  showBrand?: boolean;
   sysInfo: SystemInfo | null;
 }
 
-export function TopBar({ pageTitle, sysInfo }: TopBarProps) {
+export function TopBar({ pageTitle, showBrand = false, sysInfo }: TopBarProps) {
   return (
     <header
-      className="bg-slate-900/60 border-b border-slate-800/80 px-8 py-2.5"
-      style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}
+      className="px-8 py-2.5 border-b"
+      style={{
+        WebkitAppRegion: 'drag',
+        background: 'rgba(9, 12, 17, 0.85)',
+        backdropFilter: 'blur(14px)',
+        borderColor: 'rgba(148, 163, 184, 0.12)'
+      } as React.CSSProperties}
     >
-      <div className="content-container flex flex-wrap items-center justify-between gap-4">
-        <div className="flex items-center gap-3">
-          <span className="text-sm font-bold text-cyan-300 tracking-tight font-display">{pageTitle}</span>
-          <span className="text-slate-600">•</span>
-          <span className="text-xs text-slate-400 font-mono">
-            {sysInfo ? `${sysInfo.osName} (Build ${sysInfo.osBuild})` : 'Carregando sistema...'}
+      <div
+        className="content-container flex items-center justify-between gap-4"
+        style={{ paddingRight: '136px' }}
+      >
+        <div className="flex items-center gap-2.5 min-w-0">
+          {showBrand ? (
+            <HqTechLogo compact height={22} />
+          ) : (
+            <span
+              className="telemetry-dot shrink-0"
+              style={{ backgroundColor: sysInfo ? '#00E1FF' : '#64748b' }}
+            />
+          )}
+          <span className="text-sm font-bold text-white tracking-tight font-display truncate">
+            {pageTitle}
           </span>
+        </div>
+
+        <div className="flex items-center gap-2 shrink-0" style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
+          <span
+            className="text-[11px] font-mono text-slate-300 px-3 py-0.5 rounded-full border"
+            style={{
+              backgroundColor: 'rgba(15, 23, 42, 0.72)',
+              borderColor: 'rgba(148, 163, 184, 0.2)'
+            }}
+          >
+            {sysInfo ? `${sysInfo.osName} • Build ${sysInfo.osBuild}` : 'Carregando sistema...'}
+          </span>
+
+          {sysInfo && (
+            <span
+              className={`text-[11px] font-mono font-semibold px-2.5 py-0.5 rounded-full border ${
+                sysInfo.isAdmin
+                  ? 'bg-emerald-500/10 text-emerald-300 border-emerald-500/30'
+                  : 'bg-amber-500/15 text-amber-300 border-amber-500/30'
+              }`}
+            >
+              {sysInfo.isAdmin ? 'Privilégio: Admin' : 'Modo Padrão'}
+            </span>
+          )}
         </div>
       </div>
     </header>

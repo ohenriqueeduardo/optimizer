@@ -10,7 +10,6 @@ import {
   ArrowUpLeft,
   ArrowUpRight,
   Eye,
-  Gauge,
   Monitor,
   Power,
   RotateCcw
@@ -168,60 +167,55 @@ export function OverlayView({
       : 'flex-start';
 
   return (
-    <div className="h-full flex flex-col gap-3" style={{ minHeight: 0 }}>
-      {/* Compact Header Bar */}
-      <div className="rounded-2xl bg-slate-900/75 border border-slate-800/90 px-4 py-3 flex flex-wrap items-center justify-between gap-3 shrink-0">
-        <div className="flex items-center gap-3">
-          <div className="w-9 h-9 rounded-xl bg-cyan-500/15 border border-cyan-500/30 flex items-center justify-center text-cyan-400">
-            <Gauge className="w-5 h-5" />
-          </div>
-          <div>
-            <h2 className="text-base font-bold text-slate-100 leading-tight">Overlay de Desempenho para Jogos</h2>
-            <p className="text-[11px] text-slate-400">
-              HUD click-through com FPS (ETW / PresentMon), GPU, VRAM, CPU e RAM.
-            </p>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={onResetStats}
-            className="h-9 px-3 rounded-xl bg-slate-800/80 border border-slate-700/80 text-xs font-semibold text-slate-200 hover:border-cyan-500/40 flex items-center gap-1.5"
-            title="Zera FPS Mínimo, Médio e Máximo (Ctrl+Shift+R)"
-          >
-            <RotateCcw className="w-3.5 h-3.5 text-cyan-400" />
-            Zerar Mín/Méd/Máx
-          </button>
-
-          <button
-            type="button"
-            onClick={onToggleOverlay}
-            className={`h-9 px-3.5 rounded-xl text-xs font-bold flex items-center gap-1.5 border transition ${
-              config.enabled
-                ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-300 hover:bg-emerald-500/30'
-                : 'bg-cyan-500/20 border-cyan-500/50 text-cyan-300 hover:bg-cyan-500/30'
-            }`}
-          >
-            <Power className="w-3.5 h-3.5" />
-            {config.enabled ? 'Overlay Ativo (Desligar)' : 'Ativar Overlay'}
-          </button>
-        </div>
-      </div>
-
+    <div className="h-full flex flex-col gap-3 tab-page" style={{ minHeight: 0 }}>
       {/* Top: Full-width Live Preview */}
       <div
-        className="rounded-2xl bg-slate-900/70 border border-slate-800/80 p-3.5 flex flex-col gap-2 shrink-0"
-        style={{ height: '185px' }}
+        className="glass-card p-3.5 flex flex-col gap-2 shrink-0"
+        style={{ height: '205px' }}
       >
-        <div className="flex items-center justify-between shrink-0">
+        <div className="flex flex-wrap items-center justify-between gap-2 shrink-0">
           <div className="flex items-center gap-2 text-xs font-semibold text-slate-200">
             <Eye className="w-3.5 h-3.5 text-cyan-400" />
-            Pré-visualização em Tempo Real
+            <span>Pré-visualização em Tempo Real</span>
+            <span className="text-[10px] text-slate-500 font-mono ml-1">
+              • {config.enabled ? 'ATIVO NA TELA' : 'PREVIEW'}
+            </span>
+            {metrics?.fpsStatus === 'requires-admin' && (
+              <span className="text-[10px] px-2 py-0.5 rounded-md bg-amber-500/15 border border-amber-500/40 text-amber-300 font-medium">
+                FPS requer Administrador
+              </span>
+            )}
+            {metrics?.fpsStatus === 'unavailable' && (
+              <span className="text-[10px] px-2 py-0.5 rounded-md bg-rose-500/15 border border-rose-500/40 text-rose-300 font-medium">
+                PresentMon indisponível
+              </span>
+            )}
           </div>
-          <span className="text-[10px] text-slate-500 font-mono">
-            {config.enabled ? 'ATIVO NA TELA' : 'PREVIEW'}
-          </span>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={onResetStats}
+              className="h-8 px-3 rounded-xl bg-slate-800/80 border border-slate-700/80 text-xs font-semibold text-slate-200 hover:border-cyan-500/40 flex items-center gap-1.5"
+              title="Zera FPS Mínimo, Médio e Máximo (Ctrl+Shift+R)"
+            >
+              <RotateCcw className="w-3.5 h-3.5 text-cyan-400" />
+              Zerar Mín/Méd/Máx
+            </button>
+
+            <button
+              type="button"
+              onClick={onToggleOverlay}
+              className={`h-8 px-3.5 rounded-xl text-xs font-bold flex items-center gap-1.5 border transition ${
+                config.enabled
+                  ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-300 hover:bg-emerald-500/30'
+                  : 'bg-cyan-500/20 border-cyan-500/50 text-cyan-300 hover:bg-cyan-500/30'
+              }`}
+            >
+              <Power className="w-3.5 h-3.5" />
+              {config.enabled ? 'Overlay Ativo (Desligar)' : 'Ativar Overlay'}
+            </button>
+          </div>
         </div>
 
         <div

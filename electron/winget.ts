@@ -1,7 +1,201 @@
 import { BrowserWindow, shell } from 'electron';
 import { spawn } from 'child_process';
+import { resolveHighResIconsBatch } from './icons';
 import { runPowerShell, sendProgress } from './ps';
 import { UpgradableApp } from '../src/types/ipc';
+import { parseWingetUpgradeOutput } from './wingetParser';
+
+const iconCache = new Map<string, string>();
+
+function normalizeAppKey(value: string): string {
+  return value
+    .toLowerCase()
+    .replace(/\([^)]*\)/g, ' ')
+    .replace(/\b(x64|x86|arm64|64-bit|32-bit|user|pt-br|en-us)\b/g, ' ')
+    .replace(/\bv?\d+(?:\.\d+)+\b/g, ' ')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+}
+
+async function resolveAppIcons(apps: UpgradableApp[]): Promise<UpgradableApp[]> {
+  if (apps.length === 0) return apps;
+  const missing = apps.filter((a) => !iconCache.has(a.id));
+  if (missing.length > 0) {
+    try {
+      const psScript = `
+        $ErrorActionPreference = 'SilentlyContinue'
+        $items = New-Object System.Collections.Generic.List[object]
+
+        $regPaths = @(
+          'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*',
+          'HKLM:\\SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*',
+          'HKCU:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*'
+        )
+        foreach ($rp in $regPaths) {
+          Get-ItemProperty -Path $rp | ForEach-Object {
+            if ($_.DisplayName) {
+              $items.Add(@{
+                name = [string]$_.DisplayName
+                icon = [string]$_.DisplayIcon
+                loc = [string]$_.InstallLocation
+                uninst = [string]$_.UninstallString
+                storeIcon = ''
+              })
+            }
+          }
+        }
+
+        $appPaths = @(
+          'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\App Paths\\*',
+          'HKCU:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\App Paths\\*'
+        )
+        foreach ($ap in $appPaths) {
+          Get-ItemProperty -Path $ap | ForEach-Object {
+            $exe = [string]$_.'(default)'
+            if ($exe) {
+              $items.Add(@{
+                name = [string]([System.IO.Path]::GetFileNameWithoutExtension($_.PSChildName))
+                icon = $exe
+                loc = ''
+                uninst = ''
+                storeIcon = ''
+              })
+            }
+          }
+        }
+
+        $wsh = New-Object -ComObject WScript.Shell
+        $startDirs = @(
+          "$env:ProgramData\\Microsoft\\Windows\\Start Menu\\Programs",
+          "$env:APPDATA\\Microsoft\\Windows\\Start Menu\\Programs"
+        )
+        foreach ($dir in $startDirs) {
+          if (Test-Path $dir) {
+            Get-ChildItem -Path $dir -Filter '*.lnk' -Recurse | ForEach-Object {
+              $sc = $wsh.CreateShortcut($_.FullName)
+              $target = [string]$sc.TargetPath
+              $scIcon = [string]$sc.IconLocation
+              if ($target -or $scIcon) {
+                $items.Add(@{
+                  name = [string]$_.BaseName
+                  icon = if ($scIcon -and $scIcon -notmatch '^,') { $scIcon } else { $target }
+                  loc = ''
+                  uninst = $target
+                  storeIcon = ''
+                })
+              }
+            }
+          }
+        }
+
+        Get-AppxPackage | Where-Object { (-not $_.IsFramework) -and ($_.SignatureKind -ne 'System') } | ForEach-Object {
+          $loc = [string]$_.InstallLocation
+          if ([string]::IsNullOrWhiteSpace($loc)) { return }
+          $manifestPath = Join-Path $loc 'AppxManifest.xml'
+          if (-not (Test-Path -LiteralPath $manifestPath)) { return }
+          try {
+            [xml]$xml = Get-Content -LiteralPath $manifestPath -ErrorAction Stop
+            $ve = $xml.Package.Applications.Application.VisualElements | Select-Object -First 1
+            $candRels = @()
+            if ($ve -and $ve.Square44x44Logo) { $candRels += [string]$ve.Square44x44Logo }
+            if ($xml.Package.Properties.Logo) { $candRels += [string]$xml.Package.Properties.Logo }
+            $storeIcon = ''
+            foreach ($logoRel in $candRels) {
+              if ([string]::IsNullOrWhiteSpace($logoRel)) { continue }
+              $exactLogo = Join-Path $loc $logoRel
+              $logoDir = Split-Path -Path $exactLogo -Parent
+              $logoBase = [System.IO.Path]::GetFileNameWithoutExtension($exactLogo)
+              $logoExt = [System.IO.Path]::GetExtension($exactLogo)
+              if ((Test-Path -LiteralPath $logoDir) -and (-not [string]::IsNullOrWhiteSpace($logoBase))) {
+                $files = Get-ChildItem -LiteralPath $logoDir -Filter "$logoBase*$logoExt" -File
+                $best = $files | Where-Object { $_.Name -like '*altform-unplated*' -and $_.Name -like '*targetsize-64*' } | Select-Object -First 1
+                if (-not $best) { $best = $files | Where-Object { $_.Name -like '*altform-unplated*' -and $_.Name -like '*targetsize-48*' } | Select-Object -First 1 }
+                if (-not $best) { $best = $files | Where-Object { $_.Name -like '*altform-unplated*' } | Select-Object -First 1 }
+                if (-not $best) { $best = $files | Where-Object { $_.Name -like '*targetsize-64*' -or $_.Name -like '*targetsize-48*' } | Select-Object -First 1 }
+                if (-not $best) { $best = $files | Select-Object -First 1 }
+                if ($best) { $storeIcon = $best.FullName; break }
+              }
+              if (Test-Path -LiteralPath $exactLogo) { $storeIcon = $exactLogo; break }
+            }
+            if ($storeIcon) {
+              $cleanName = (($_.Name -replace '^[^.]+\\.', '') -replace '\\.', ' ').Trim()
+              $items.Add(@{
+                name = $cleanName
+                icon = ''
+                loc = $loc
+                uninst = ''
+                storeIcon = $storeIcon
+              })
+            }
+          } catch {}
+        }
+
+        $items | ConvertTo-Json -Depth 3 -Compress
+      `;
+      const raw = await runPowerShell(psScript, 20000);
+      const parsed = raw ? JSON.parse(raw) : [];
+      const regItems: { name: string; icon: string; loc: string; uninst: string; storeIcon?: string }[] = Array.isArray(parsed)
+        ? parsed
+        : [parsed];
+
+      const candidates = regItems
+        .map((r) => ({
+          norm: normalizeAppKey(r.name || ''),
+          icon: r.icon || '',
+          loc: r.loc || '',
+          uninst: r.uninst || '',
+          storeIcon: r.storeIcon || ''
+        }))
+        .filter((c) => c.norm.length >= 2 && (c.icon || c.loc || c.uninst || c.storeIcon));
+
+      const batchRequests: {
+        key: string;
+        displayIcon?: string;
+        installLocation?: string;
+        uninstallString?: string;
+        storeIconPath?: string;
+      }[] = [];
+
+      for (const item of missing) {
+        const normName = normalizeAppKey(item.name);
+        const idTail = normalizeAppKey(item.id.split('.').slice(1).join(' '));
+
+        const exactMatch =
+          candidates.find((c) => c.norm === normName) ||
+          candidates.find((c) => idTail && c.norm === idTail);
+        const partialMatch =
+          exactMatch ||
+          candidates.find(
+            (c) =>
+              (normName.length >= 4 && (c.norm.includes(normName) || normName.includes(c.norm))) ||
+              (idTail.length >= 4 && (c.norm.includes(idTail) || idTail.includes(c.norm)))
+          );
+
+        if (partialMatch) {
+          batchRequests.push({
+            key: item.id,
+            displayIcon: partialMatch.icon,
+            installLocation: partialMatch.loc,
+            uninstallString: partialMatch.uninst,
+            storeIconPath: partialMatch.storeIcon
+          });
+        }
+      }
+
+      const resolvedMap = await resolveHighResIconsBatch(batchRequests);
+      for (const [id, dataUrl] of resolvedMap.entries()) {
+        iconCache.set(id, dataUrl);
+      }
+    } catch (err) {
+      console.warn('[Winget] Icon resolution failed:', err);
+    }
+  }
+
+  return apps.map((a) => {
+    const cached = iconCache.get(a.id);
+    return cached ? { ...a, iconDataUrl: cached } : a;
+  });
+}
 
 function runWingetCommand(
   args: string[],
@@ -64,70 +258,8 @@ export async function scanUpgradableApps(): Promise<UpgradableApp[]> {
       ['upgrade', '--accept-source-agreements'],
       45000
     );
-
-    const lines = stdout
-      .split(/\r?\n/)
-      .map((l) => l.replace(/^.*?\r/, '').trim())
-      .filter((l) => l.length > 5);
-
-    const separatorIdx = lines.findIndex((l) => /^-{10,}/.test(l));
-    if (separatorIdx === -1) return [];
-
-    const apps: UpgradableApp[] = [];
-    for (let i = separatorIdx + 1; i < lines.length; i++) {
-      const line = lines[i];
-      if (
-        line.includes('atualizações disponíveis') ||
-        line.includes('upgrades available') ||
-        line.includes('não podem ser determinados') ||
-        line.includes('cannot be determined') ||
-        line.includes('--include-unknown') ||
-        line.startsWith('-')
-      ) {
-        continue;
-      }
-
-      const parts = line.split(/\s{2,}/);
-      if (parts.length >= 4) {
-        const currentVersion = parts[2];
-        const availableVersion = parts[3];
-        const source = parts[4] || 'winget';
-        if (
-          currentVersion !== 'Unknown' &&
-          availableVersion !== 'Unknown' &&
-          currentVersion !== availableVersion &&
-          source !== 'msstore'
-        ) {
-          apps.push({
-            name: parts[0],
-            id: parts[1],
-            currentVersion,
-            availableVersion,
-            source
-          });
-        }
-        continue;
-      }
-
-      const tokens = line.split(/\s+/);
-      if (tokens.length >= 4) {
-        const source = tokens[tokens.length - 1];
-        const availableVersion = tokens[tokens.length - 2];
-        const currentVersion = tokens[tokens.length - 3];
-        const id = tokens[tokens.length - 4];
-        const name = tokens.slice(0, tokens.length - 4).join(' ') || id;
-        if (
-          id.includes('.') &&
-          source === 'winget' &&
-          currentVersion !== 'Unknown' &&
-          availableVersion !== 'Unknown' &&
-          currentVersion !== availableVersion
-        ) {
-          apps.push({ name, id, currentVersion, availableVersion, source });
-        }
-      }
-    }
-    return apps;
+    const parsed = parseWingetUpgradeOutput(stdout);
+    return await resolveAppIcons(parsed);
   } catch (err) {
     console.error('[Winget] scanUpgradableApps error:', err);
     return [];
@@ -177,7 +309,7 @@ export async function upgradeApps(
     }
   } else if (options.winget) {
     steps.push({
-      title: 'Atualizando todos os aplicativos Desktop & Store via Winget...',
+      title: 'Atualizando todos os aplicativos Desktop via Winget...',
       run: async (stepIndex, totalSteps) => {
         await runWingetCommand(
           [
@@ -204,46 +336,17 @@ export async function upgradeApps(
 
   if (options.msStore) {
     steps.push({
-      title: 'Abrindo Microsoft Store (Downloads) e verificando atualizações...',
+      title: 'Abrindo Microsoft Store na aba de Downloads...',
       run: async (stepIndex, totalSteps) => {
-        const storeScript = `
-          $ErrorActionPreference = 'SilentlyContinue'
-          Start-Process "ms-windows-store://downloadsandupdates"
-          Get-CimInstance -Namespace "Root\\cimv2\\mdm\\dmmap" -ClassName "MDM_EnterpriseModernAppManagement_AppManagement01" |
-            Invoke-CimMethod -MethodName UpdateScanMethod | Out-Null
-          Start-Sleep -Seconds 6
-
-          $proc = Get-Process -Name "WinStore.App"
-          if (-not $proc) {
-            Write-Output "REOPENED"
-            Start-Process "ms-windows-store://downloadsandupdates"
-            Get-CimInstance -Namespace "Root\\cimv2\\mdm\\dmmap" -ClassName "MDM_EnterpriseModernAppManagement_AppManagement01" |
-              Invoke-CimMethod -MethodName UpdateScanMethod | Out-Null
-            Start-Sleep -Seconds 4
-          } else {
-            Write-Output "ACTIVE"
-          }
-        `;
-        const out = await runPowerShell(storeScript, 30000).catch(() => '');
-        if (out.includes('REOPENED')) {
-          sendProgress(win, {
-            jobId,
-            stepIndex,
-            totalSteps,
-            currentTitle: 'Microsoft Store reaberta para verificação final',
-            logLine: '  ↻ Microsoft Store fechou sozinha; reaberta em Downloads para confirmar atualizações.',
-            status: 'running'
-          });
-        } else {
-          sendProgress(win, {
-            jobId,
-            stepIndex,
-            totalSteps,
-            currentTitle: 'Verificação da Microsoft Store concluída',
-            logLine: '  ✔ Microsoft Store aberta em Downloads e atualização automática disparada.',
-            status: 'running'
-          });
-        }
+        await shell.openExternal('ms-windows-store://downloadsandupdates').catch(() => undefined);
+        sendProgress(win, {
+          jobId,
+          stepIndex,
+          totalSteps,
+          currentTitle: 'Microsoft Store aberta em Downloads',
+          logLine: '  ✔ Microsoft Store aberta na aba de Downloads e atualizações.',
+          status: 'running'
+        });
       }
     });
   }

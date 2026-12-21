@@ -2,13 +2,13 @@ import React, { useMemo, useState } from 'react';
 import {
   AlertTriangle,
   CheckSquare,
-  FolderX,
   RefreshCw,
   Search,
   Square,
   Trash2
 } from 'lucide-react';
 import { InstalledAppItem } from '../types/ipc';
+import { StandardizedAppIcon } from './AppIconVisual';
 
 interface UninstallerViewProps {
   installedApps: InstalledAppItem[];
@@ -19,15 +19,26 @@ interface UninstallerViewProps {
   onToggleId: (id: string) => void;
   onSelectIds: (ids: string[]) => void;
   onClearAll: () => void;
-  onUninstallSelected: (cleanLeftovers: boolean) => void;
+  onUninstallSelected: () => void;
 }
 
-type CategoryFilter = 'all' | InstalledAppItem['category'];
+type CategoryFilter = InstalledAppItem['category'];
 
 function formatSize(sizeMB: number): string {
   if (sizeMB <= 0) return '—';
   if (sizeMB >= 1024) return `${(sizeMB / 1024).toFixed(2)} GB`;
   return `${sizeMB.toFixed(0)} MB`;
+}
+
+function AppIcon({ app, size = 'md' }: { app: InstalledAppItem; size?: 'sm' | 'md' }) {
+  return (
+    <StandardizedAppIcon
+      name={app.name}
+      identifier={app.publisher || app.id}
+      srcs={app.iconDataUrl ? [app.iconDataUrl] : []}
+      size={size}
+    />
+  );
 }
 
 export function UninstallerView({
@@ -42,15 +53,14 @@ export function UninstallerView({
   onUninstallSelected
 }: UninstallerViewProps) {
   const [query, setQuery] = useState('');
-  const [category, setCategory] = useState<CategoryFilter>('all');
-  const [cleanLeftovers, setCleanLeftovers] = useState(true);
+  const [category, setCategory] = useState<CategoryFilter>('Aplicativos da Máquina');
   const [confirmOpen, setConfirmOpen] = useState(false);
 
   const filteredApps = useMemo(() => {
     const q = query.trim().toLowerCase();
     return installedApps
       .filter((app) => {
-        if (category !== 'all' && app.category !== category) return false;
+        if (app.category !== category) return false;
         if (!q) return true;
         return (
           app.name.toLowerCase().includes(q) ||
@@ -66,10 +76,8 @@ export function UninstallerView({
 
   const counts = useMemo(
     () => ({
-      all: installedApps.length,
-      Programa: installedApps.filter((a) => a.category === 'Programa').length,
-      'Jogo / Launcher': installedApps.filter((a) => a.category === 'Jogo / Launcher').length,
-      'Microsoft Store': installedApps.filter((a) => a.category === 'Microsoft Store').length
+      'Aplicativos da Máquina': installedApps.filter((a) => a.category === 'Aplicativos da Máquina').length,
+      'Store & Microsoft': installedApps.filter((a) => a.category === 'Store & Microsoft').length
     }),
     [installedApps]
   );
@@ -86,28 +94,14 @@ export function UninstallerView({
         <div>
           <h2 className="text-lg font-bold text-cyan-300 flex items-center gap-2.5">
             <Trash2 className="w-5 h-5 text-rose-400" />
-            Desinstalador de Programas & Jogos ({installedApps.length})
+            Desinstalador de Aplicativos ({installedApps.length})
           </h2>
           <p className="text-xs text-slate-400 mt-1">
-            Remove programas Win32, jogos/launchers e apps da Microsoft Store com limpeza de pastas residuais.
+            Remove programas Win32, jogos/launchers e apps da Microsoft Store com limpeza profunda de pastas raízes, registro e rastros.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
-          <button
-            type="button"
-            onClick={() => setCleanLeftovers((prev) => !prev)}
-            className={`px-3 py-2 rounded-xl border text-xs font-semibold flex items-center gap-2 transition ${
-              cleanLeftovers
-                ? 'bg-cyan-500/15 border-cyan-500/50 text-cyan-300'
-                : 'bg-slate-900/70 border-slate-700 text-slate-400'
-            }`}
-            title="Apaga pastas residuais em Arquivos de Programas, AppData, ProgramData e Saved Games"
-          >
-            <FolderX className="w-4 h-4" />
-            Limpar Resquícios: {cleanLeftovers ? 'ON' : 'OFF'}
-          </button>
-
           <button
             type="button"
             onClick={onScanInstalledApps}
@@ -133,13 +127,17 @@ export function UninstallerView({
       {/* Main List Card */}
       <div className="glass-card overflow-hidden flex-1 flex flex-col" style={{ minHeight: 0 }}>
         <div className="px-5 py-3.5 border-b border-slate-800 flex flex-wrap items-center justify-between gap-3 shrink-0">
-          <div className="flex flex-wrap items-center gap-1.5">
+          <div className="segmented-group">
             {(
               [
-                { key: 'all', label: `Todos (${counts.all})` },
-                { key: 'Programa', label: `Programas (${counts.Programa})` },
-                { key: 'Jogo / Launcher', label: `Jogos (${counts['Jogo / Launcher']})` },
-                { key: 'Microsoft Store', label: `Store (${counts['Microsoft Store']})` }
+                {
+                  key: 'Aplicativos da Máquina',
+                  label: `Aplicativos da Máquina (${counts['Aplicativos da Máquina']})`
+                },
+                {
+                  key: 'Store & Microsoft',
+                  label: `Store & Microsoft (${counts['Store & Microsoft']})`
+                }
               ] as { key: CategoryFilter; label: string }[]
             ).map((tab) => {
               const active = category === tab.key;
@@ -148,11 +146,7 @@ export function UninstallerView({
                   key={tab.key}
                   type="button"
                   onClick={() => setCategory(tab.key)}
-                  className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition ${
-                    active
-                      ? 'bg-cyan-500/15 border-cyan-500/50 text-cyan-300'
-                      : 'bg-slate-950/50 border-slate-800 text-slate-400 hover:text-slate-200'
-                  }`}
+                  className={`segmented-pill ${active ? 'active' : ''}`}
                 >
                   {tab.label}
                 </button>
@@ -191,9 +185,12 @@ export function UninstallerView({
         </div>
 
         {scanning ? (
-          <div className="p-10 text-center text-sm text-slate-400 flex-1 flex flex-col items-center justify-center gap-2.5">
+          <div className="p-10 text-center text-sm text-slate-400 flex-1 flex flex-col items-center justify-center gap-3">
             <RefreshCw className="w-6 h-6 animate-spin text-cyan-400" />
             <span>Varrendo registro do Windows e pacotes da Microsoft Store...</span>
+            <div className="scan-track w-64">
+              <div className="scan-beam" />
+            </div>
           </div>
         ) : filteredApps.length === 0 ? (
           <div className="p-8 text-center text-xs text-slate-400 flex-1 flex items-center justify-center">
@@ -204,11 +201,9 @@ export function UninstallerView({
             {filteredApps.map((app) => {
               const isSelected = selectedIds.includes(app.id);
               const catBadge =
-                app.category === 'Jogo / Launcher'
-                  ? 'bg-purple-500/15 text-purple-300 border-purple-500/30'
-                  : app.category === 'Microsoft Store'
-                    ? 'bg-sky-500/15 text-sky-300 border-sky-500/30'
-                    : 'bg-slate-800 text-slate-300 border-slate-700';
+                app.category === 'Store & Microsoft'
+                  ? 'bg-sky-500/15 text-sky-300 border-sky-500/30'
+                  : 'bg-slate-800 text-slate-300 border-slate-700';
 
               return (
                 <div
@@ -218,12 +213,13 @@ export function UninstallerView({
                     isSelected ? 'bg-rose-500/10' : 'hover:bg-slate-800/40'
                   }`}
                 >
-                  <div className="flex items-center gap-3 min-w-0">
+                  <div className="flex items-center gap-3.5 min-w-0">
                     {isSelected ? (
                       <CheckSquare className="w-4 h-4 text-rose-400 shrink-0" />
                     ) : (
                       <Square className="w-4 h-4 text-slate-500 shrink-0" />
                     )}
+                    <AppIcon app={app} />
                     <div className="min-w-0">
                       <div className="flex items-center gap-2">
                         <span className="text-xs font-bold text-white truncate">{app.name}</span>
@@ -255,20 +251,8 @@ export function UninstallerView({
 
       {/* Confirmation Modal */}
       {confirmOpen && (
-        <div
-          className="fixed inset-0 flex items-center justify-center p-4"
-          style={{
-            position: 'fixed',
-            top: 0,
-            right: 0,
-            bottom: 0,
-            left: 0,
-            backgroundColor: 'rgba(11, 13, 16, 0.86)',
-            backdropFilter: 'blur(8px)',
-            zIndex: 1000
-          }}
-        >
-          <div className="glass-card p-6 w-full space-y-4" style={{ maxWidth: '480px' }}>
+        <div className="modal-backdrop">
+          <div className="glass-card modal-panel p-6 w-full space-y-4" style={{ maxWidth: '480px' }}>
             <div className="flex items-center gap-3">
               <div className="w-10 h-10 rounded-xl bg-rose-500/15 border border-rose-500/35 flex items-center justify-center text-rose-400 shrink-0">
                 <AlertTriangle className="w-5 h-5" />
@@ -278,17 +262,16 @@ export function UninstallerView({
                   Confirmar Desinstalação ({selectedApps.length})
                 </h3>
                 <p className="text-xs text-slate-400">
-                  {cleanLeftovers
-                    ? 'O desinstalador oficial será executado e as pastas residuais serão apagadas.'
-                    : 'Apenas o desinstalador oficial será executado (sem apagar pastas residuais).'}
+                  O desinstalador oficial será executado seguido de limpeza profunda de pastas raízes, atalhos, registro e rastros residuais.
                 </p>
               </div>
             </div>
 
-            <div className="rounded-xl bg-slate-950/70 border border-slate-800 p-3 max-h-40 overflow-y-auto space-y-1 text-xs text-slate-200">
+            <div className="rounded-xl bg-slate-950/70 border border-slate-800 p-3 max-h-40 overflow-y-auto space-y-1.5 text-xs text-slate-200">
               {selectedApps.map((a) => (
-                <div key={a.id} className="truncate">
-                  • {a.name}
+                <div key={a.id} className="flex items-center gap-2 min-w-0">
+                  <AppIcon app={a} size="sm" />
+                  <span className="truncate">{a.name}</span>
                 </div>
               ))}
             </div>
@@ -305,7 +288,7 @@ export function UninstallerView({
                 type="button"
                 onClick={() => {
                   setConfirmOpen(false);
-                  onUninstallSelected(cleanLeftovers);
+                  onUninstallSelected();
                 }}
                 className="flex-1 py-2.5 px-4 rounded-xl bg-rose-500/25 hover:bg-rose-500/35 border border-rose-500/50 text-rose-200 text-xs font-bold flex items-center justify-center gap-2"
               >
