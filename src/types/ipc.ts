@@ -571,6 +571,7 @@ export interface MwApi {
   // OCCT Monitoring & Stability Test IPC
   getSensorSnapshot: () => Promise<SensorSnapshot | null>;
   getSensorHistory: (sensorId: string) => Promise<SensorHistoryPoint[]>;
+  getThrottlingEvents: () => Promise<ThrottlingEvent[]>;
   resetSensorStats: () => Promise<void>;
   exportSensorsCsv: (
     sensorIds?: string[]

@@ -12,6 +12,7 @@ import type {
 const DEFAULT_MAX_POINTS = 3600;
 const MAX_THROTTLING_EVENTS = 1000;
 const CLOCK_DROP_THRESHOLD = 0.2;
+const THROTTLE_COOLDOWN_MS = 5000;
 const THROTTLE_LOAD_THRESHOLD = 90;
 const THROTTLE_TEMP_THRESHOLD = 85;
 const CSV_HEADER = 'Timestamp;SensorId;Name;Unit;Value';
@@ -218,6 +219,8 @@ export class SensorHistoryStore {
   private readonly history = new Map<string, CircularBuffer<SensorHistoryPoint>>();
   private readonly stats = new Map<string, StatAccumulator>();
   private readonly sessionMaxClock = new Map<string, number>();
+  private readonly lastClockDropEmittedAt = new Map<string, number>();
+  private readonly lastFlaggedThrottleEmittedAt = new Map<string, number>();
   private readonly throttlingEvents: ThrottlingEvent[] = [];
 
   constructor(maxPoints = DEFAULT_MAX_POINTS) {
@@ -281,8 +284,8 @@ export class SensorHistoryStore {
   }
 
   /**
-   * Resets min/avg/max accumulators so the next ingested sample starts a fresh window,
-   * while preserving recorded history buffers.
+   * Resets min/avg/max accumulators and session throttling events so the next
+   * ingested sample starts a fresh window, while preserving recorded history buffers.
    */
   resetStats(): void {
     for (const acc of this.stats.values()) {
@@ -292,6 +295,9 @@ export class SensorHistoryStore {
       acc.entry.max = acc.entry.current;
       acc.entry.avg = acc.entry.current;
     }
+    this.throttlingEvents.length = 0;
+    this.lastClockDropEmittedAt.clear();
+    this.lastFlaggedThrottleEmittedAt.clear();
   }
 
   /**
@@ -397,14 +403,18 @@ export class SensorHistoryStore {
       const isCpuOrGpu = sensor.deviceType === 'cpu' || sensor.deviceType === 'gpu';
       if (isCpuOrGpu && sensor.throttled === true) {
         flaggedSensorIds.add(sensor.id);
-        const unitSuffix = sensor.unit ? ` ${sensor.unit}` : '';
-        events.push({
-          ts: snapshot.ts,
-          kind: inferThrottlingKind(sensor),
-          sensorId: sensor.id,
-          deviceName: sensor.deviceName,
-          message: `${sensor.deviceName}: ${sensor.name} com throttling ativo (${sensor.value}${unitSuffix})`,
-        });
+        const lastEmitted = this.lastFlaggedThrottleEmittedAt.get(sensor.id);
+        if (lastEmitted === undefined || snapshot.ts - lastEmitted >= THROTTLE_COOLDOWN_MS) {
+          this.lastFlaggedThrottleEmittedAt.set(sensor.id, snapshot.ts);
+          const unitSuffix = sensor.unit ? ` ${sensor.unit}` : '';
+          events.push({
+            ts: snapshot.ts,
+            kind: inferThrottlingKind(sensor),
+            sensorId: sensor.id,
+            deviceName: sensor.deviceName,
+            message: `${sensor.deviceName}: ${sensor.name} com throttling ativo (${sensor.value}${unitSuffix})`,
+          });
+        }
       }
 
       if (sensor.category === 'clock') {
@@ -426,14 +436,18 @@ export class SensorHistoryStore {
           peaks.maxLoad >= THROTTLE_LOAD_THRESHOLD &&
           peaks.maxTemp >= THROTTLE_TEMP_THRESHOLD
         ) {
-          const dropPct = Math.round(dropRatio * 100);
-          events.push({
-            ts: snapshot.ts,
-            kind: 'thermal',
-            sensorId: sensor.id,
-            deviceName: sensor.deviceName,
-            message: `${sensor.deviceName}: ${sensor.name} caiu ${dropPct}% (de ${prevMax} para ${sensor.value} ${sensor.unit}) a ${peaks.maxTemp}°C e ${peaks.maxLoad}% de carga`,
-          });
+          const lastEmitted = this.lastClockDropEmittedAt.get(sensor.id);
+          if (lastEmitted === undefined || snapshot.ts - lastEmitted >= THROTTLE_COOLDOWN_MS) {
+            this.lastClockDropEmittedAt.set(sensor.id, snapshot.ts);
+            const dropPct = Math.round(dropRatio * 100);
+            events.push({
+              ts: snapshot.ts,
+              kind: 'thermal',
+              sensorId: sensor.id,
+              deviceName: sensor.deviceName,
+              message: `${sensor.deviceName}: ${sensor.name} caiu ${dropPct}% (de ${prevMax} para ${sensor.value} ${sensor.unit}) a ${peaks.maxTemp}°C e ${peaks.maxLoad}% de carga`,
+            });
+          }
         }
       }
     }

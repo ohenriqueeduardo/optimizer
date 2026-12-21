@@ -5,6 +5,7 @@ export interface SensorChartCanvasProps {
   title: string;
   unit: string;
   points: Array<{ ts: number; value: number }>;
+  historyVersion?: number;
   throttlingEvents?: ThrottlingEvent[];
   currentValue?: number | null;
   minValue?: number | null;
@@ -175,6 +176,7 @@ export const SensorChartCanvas = React.memo(function SensorChartCanvas({
   title,
   unit,
   points,
+  historyVersion,
   throttlingEvents = [],
   currentValue,
   minValue,
@@ -209,7 +211,7 @@ export const SensorChartCanvas = React.memo(function SensorChartCanvas({
     return () => observer.disconnect();
   }, []);
 
-  const yRange = useMemo(() => computeYRange(points, unit), [points, unit]);
+  const yRange = useMemo(() => computeYRange(points, unit), [points, unit, historyVersion]);
 
   const timeBounds = useMemo(() => {
     if (points.length === 0) {
@@ -218,7 +220,7 @@ export const SensorChartCanvas = React.memo(function SensorChartCanvas({
     const tMin = points[0].ts;
     const tMax = points[points.length - 1].ts;
     return { tMin, tMax, tSpan: Math.max(tMax - tMin, 0) };
-  }, [points]);
+  }, [points, historyVersion]);
 
   const visibleThrottleEvents = useMemo(() => {
     if (points.length < 2 || throttlingEvents.length === 0) {
@@ -226,7 +228,7 @@ export const SensorChartCanvas = React.memo(function SensorChartCanvas({
     }
     const { tMin, tMax } = timeBounds;
     return throttlingEvents.filter((ev) => ev.ts >= tMin && ev.ts <= tMax);
-  }, [points.length, throttlingEvents, timeBounds]);
+  }, [points.length, throttlingEvents, timeBounds, historyVersion]);
 
   const hover = useMemo<HoverPoint | null>(() => {
     if (!mousePos || points.length === 0 || size.width <= 0 || size.height <= 0) {
@@ -282,7 +284,7 @@ export const SensorChartCanvas = React.memo(function SensorChartCanvas({
     }
 
     return { pointIndex, px, py, nearbyThrottle };
-  }, [mousePos, points, size, timeBounds, yRange, visibleThrottleEvents]);
+  }, [mousePos, points, size, timeBounds, yRange, visibleThrottleEvents, historyVersion]);
 
   const drawChart = useCallback(() => {
     const canvas = canvasRef.current;
@@ -482,7 +484,7 @@ export const SensorChartCanvas = React.memo(function SensorChartCanvas({
       ctx.stroke();
       ctx.restore();
     }
-  }, [size, points, unit, yRange, timeBounds, visibleThrottleEvents, accentColor, hover]);
+  }, [size, points, unit, yRange, timeBounds, visibleThrottleEvents, accentColor, hover, historyVersion]);
 
   useEffect(() => {
     if (rafRef.current !== null) {

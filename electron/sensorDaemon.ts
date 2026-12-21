@@ -122,6 +122,10 @@ function spawnDaemon(): void {
 
   daemonProcess = child;
 
+  child.stdin?.on('error', () => {
+    // Ignore broken pipe errors when stopping daemon
+  });
+
   child.stdout?.on('data', handleStdoutChunk);
 
   child.stderr?.on('data', (chunk: Buffer | string) => {

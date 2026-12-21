@@ -8,4 +8,10 @@ release/
 .superpowers/
 native/*/bin/
 native/*/obj/
+public/bin/Hq*.exe
+public/bin/*.dll
+public/bin/*.pdb
+public/bin/*.deps.json
+public/bin/*.runtimeconfig.json
+public/bin/runtimes/
 

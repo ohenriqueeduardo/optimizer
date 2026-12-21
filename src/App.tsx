@@ -71,7 +71,8 @@ export default function App() {
   // Persistent OCCT Monitoring & Stability Test state
   const [sensorSnapshot, setSensorSnapshot] = useState<SensorSnapshot | null>(null);
   const [sensorStats, setSensorStats] = useState<Record<string, SensorStatEntry>>({});
-  const [sensorHistoryMap, setSensorHistoryMap] = useState<Record<string, SensorHistoryPoint[]>>({});
+  const sensorHistoryRef = useRef<Record<string, SensorHistoryPoint[]>>({});
+  const [sensorTickVersion, setSensorTickVersion] = useState(0);
   const [throttlingEvents, setThrottlingEvents] = useState<ThrottlingEvent[]>([]);
   const [stabilityStatus, setStabilityStatus] = useState<StabilityTestStatus | null>(null);
   const [consoleLogs, setConsoleLogs] = useState<string[]>([]);
@@ -288,6 +289,25 @@ export default function App() {
       .catch(() => undefined);
 
     window.mwApi
+      .getThrottlingEvents()
+      .then((events) => {
+        if (Array.isArray(events) && events.length > 0) {
+          setThrottlingEvents((prev) => {
+            const deduped = new Map<string, ThrottlingEvent>();
+            for (const ev of events) {
+              deduped.set(`${ev.ts}-${ev.kind}-${ev.deviceName}-${ev.sensorId ?? ''}`, ev);
+            }
+            for (const ev of prev) {
+              deduped.set(`${ev.ts}-${ev.kind}-${ev.deviceName}-${ev.sensorId ?? ''}`, ev);
+            }
+            const sorted = Array.from(deduped.values()).sort((a, b) => a.ts - b.ts);
+            return sorted.length > 1000 ? sorted.slice(sorted.length - 1000) : sorted;
+          });
+        }
+      })
+      .catch(() => undefined);
+
+    window.mwApi
       .getStabilityStatus()
       .then((status) => setStabilityStatus(status))
       .catch(() => undefined);
@@ -295,21 +315,29 @@ export default function App() {
     const unsubSensorTick = window.mwApi.onSensorTick((payload) => {
       setSensorSnapshot(payload.snapshot);
       setSensorStats(payload.stats);
-      setThrottlingEvents(payload.throttlingEvents);
-      setSensorHistoryMap((prev) => {
-        const next: Record<string, SensorHistoryPoint[]> = { ...prev };
-        const ts = payload.snapshot.ts;
-        for (const reading of payload.snapshot.sensors) {
-          if (!Number.isFinite(reading.value)) continue;
-          const existing = next[reading.id] ?? [];
-          const appended = [...existing, { ts, value: reading.value }];
-          next[reading.id] =
-            appended.length > SENSOR_HISTORY_LIMIT
-              ? appended.slice(appended.length - SENSOR_HISTORY_LIMIT)
-              : appended;
+
+      if (payload.throttlingEvents.length > 0) {
+        setThrottlingEvents((prev) => {
+          const next = [...prev, ...payload.throttlingEvents];
+          return next.length > 1000 ? next.slice(next.length - 1000) : next;
+        });
+      }
+
+      const historyStore = sensorHistoryRef.current;
+      const ts = payload.snapshot.ts;
+      for (const reading of payload.snapshot.sensors) {
+        if (!Number.isFinite(reading.value)) continue;
+        let points = historyStore[reading.id];
+        if (!points) {
+          points = [];
+          historyStore[reading.id] = points;
         }
-        return next;
-      });
+        points.push({ ts, value: reading.value });
+        if (points.length > SENSOR_HISTORY_LIMIT) {
+          points.shift();
+        }
+      }
+      setSensorTickVersion((v) => v + 1);
     });
 
     const unsubStabilityTick = window.mwApi.onStabilityTick((progress) => {
@@ -745,7 +773,8 @@ export default function App() {
               <MonitoringView
                 snapshot={sensorSnapshot}
                 stats={sensorStats}
-                historyMap={sensorHistoryMap}
+                historyMap={sensorHistoryRef.current}
+                historyVersion={sensorTickVersion}
                 throttlingEvents={throttlingEvents}
                 onResetStats={async () => {
                   await window.mwApi.resetSensorStats();
@@ -759,7 +788,8 @@ export default function App() {
               <StabilityTestView
                 snapshot={sensorSnapshot}
                 stats={sensorStats}
-                historyMap={sensorHistoryMap}
+                historyMap={sensorHistoryRef.current}
+                historyVersion={sensorTickVersion}
                 throttlingEvents={throttlingEvents}
                 stabilityStatus={stabilityStatus}
                 onStartTest={async (config: StabilityTestConfig) => {

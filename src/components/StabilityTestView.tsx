@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { SensorChartCanvas } from './SensorChartCanvas';
 import { StorageCrystalView } from './StorageCrystalView';
+import { TelemetrySummaryBar } from './TelemetrySummaryBar';
 import type {
   GpuAdapterInfo,
   SensorHistoryPoint,
@@ -29,6 +30,7 @@ export interface StabilityTestViewProps {
   snapshot: SensorSnapshot | null;
   stats: Record<string, SensorStatEntry>;
   historyMap: Record<string, SensorHistoryPoint[]>;
+  historyVersion?: number;
   throttlingEvents: ThrottlingEvent[];
   stabilityStatus: StabilityTestStatus | null;
   onStartTest: (config: StabilityTestConfig) => Promise<void>;
@@ -177,6 +179,7 @@ export const StabilityTestView: React.FC<StabilityTestViewProps> = ({
   snapshot,
   stats,
   historyMap,
+  historyVersion,
   throttlingEvents,
   stabilityStatus,
   onStartTest,
@@ -219,11 +222,11 @@ export const StabilityTestView: React.FC<StabilityTestViewProps> = ({
   const combinedThrottlingEvents = useMemo(() => {
     const map = new Map<string, ThrottlingEvent>();
     for (const ev of throttlingEvents) {
-      map.set(`${ev.ts}-${ev.kind}-${ev.deviceName}`, ev);
+      map.set(`${ev.ts}-${ev.kind}-${ev.deviceName}-${ev.sensorId ?? ''}`, ev);
     }
     if (progress?.throttlingEvents) {
       for (const ev of progress.throttlingEvents) {
-        map.set(`${ev.ts}-${ev.kind}-${ev.deviceName}`, ev);
+        map.set(`${ev.ts}-${ev.kind}-${ev.deviceName}-${ev.sensorId ?? ''}`, ev);
       }
     }
     return Array.from(map.values()).sort((a, b) => b.ts - a.ts);
@@ -282,6 +285,13 @@ export const StabilityTestView: React.FC<StabilityTestViewProps> = ({
 
   return (
     <div className="flex flex-col h-full min-h-0 gap-3">
+      {/* Top Telemetry Summary Bar (Spec 5.2) */}
+      <TelemetrySummaryBar
+        snapshot={snapshot}
+        historyMap={historyMap}
+        historyVersion={historyVersion}
+      />
+
       {/* Top Module Selector */}
       <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2 shrink-0">
         {STABILITY_MODULES.map((mod) => {
@@ -640,6 +650,7 @@ export const StabilityTestView: React.FC<StabilityTestViewProps> = ({
                       title={`${sensor.deviceName} • ${sensor.name}`}
                       unit={sensor.unit}
                       points={points}
+                      historyVersion={historyVersion}
                       throttlingEvents={sensorThrottling}
                       currentValue={stat?.current ?? sensor.value}
                       minValue={stat?.min ?? sensor.value}

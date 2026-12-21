@@ -448,9 +448,10 @@ internal static class Program
         ulong targetMB = Math.Clamp((freeMB * (ulong)opts.RamPercent) / 100UL, 256UL, maxSafeMB);
 
         const int blockBytes = 256 * 1024 * 1024; // 256 MB blocks
+        const int fallbackBlockBytes = 64 * 1024 * 1024; // 64 MB fallback
         int blockCount = Math.Max(1, (int)(targetMB / 256UL));
 
-        var blocks = new List<IntPtr>(blockCount);
+        var blocks = new List<(IntPtr Ptr, int SizeBytes)>(blockCount);
         try
         {
             for (int b = 0; b < blockCount; b++)
@@ -458,7 +459,7 @@ internal static class Program
                 try
                 {
                     IntPtr ptr = Marshal.AllocHGlobal(blockBytes);
-                    blocks.Add(ptr);
+                    blocks.Add((ptr, blockBytes));
                 }
                 catch (OutOfMemoryException)
                 {
@@ -469,11 +470,15 @@ internal static class Program
             if (blocks.Count == 0)
             {
                 // Fallback to single 64 MB block
-                blocks.Add(Marshal.AllocHGlobal(64 * 1024 * 1024));
+                blocks.Add((Marshal.AllocHGlobal(fallbackBlockBytes), fallbackBlockBytes));
             }
 
-            int actualBlockBytes = blocks.Count == 1 && targetMB < 256 ? 64 * 1024 * 1024 : blockBytes;
-            long testedMB = ((long)blocks.Count * actualBlockBytes) / (1024L * 1024L);
+            long totalAllocatedBytes = 0;
+            foreach (var block in blocks)
+            {
+                totalAllocatedBytes += block.SizeBytes;
+            }
+            long testedMB = totalAllocatedBytes / (1024L * 1024L);
 
             ulong[] patterns =
             [
@@ -495,7 +500,6 @@ internal static class Program
                 workers[t] = new Thread(() =>
                 {
                     int patternIdx = workerId % patterns.Length;
-                    int ulongsPerBlock = actualBlockBytes / sizeof(ulong);
 
                     while (!_stopRequested)
                     {
@@ -504,14 +508,16 @@ internal static class Program
 
                         for (int b = workerId; b < blocks.Count && !_stopRequested; b += threadCount)
                         {
-                            ulong* ptr = (ulong*)blocks[b].ToPointer();
+                            var block = blocks[b];
+                            ulong* ptr = (ulong*)block.Ptr.ToPointer();
+                            int ulongsPerBlock = block.SizeBytes / sizeof(ulong);
 
                             // Write pass
                             for (int i = 0; i < ulongsPerBlock; i++)
                             {
                                 ptr[i] = basePattern ^ (ulong)i;
                             }
-                            Interlocked.Add(ref bytesWritten, actualBlockBytes);
+                            Interlocked.Add(ref bytesWritten, block.SizeBytes);
 
                             if (_stopRequested) break;
 
@@ -524,7 +530,7 @@ internal static class Program
                                     Interlocked.Increment(ref totalErrors);
                                 }
                             }
-                            Interlocked.Add(ref bytesRead, actualBlockBytes);
+                            Interlocked.Add(ref bytesRead, block.SizeBytes);
                         }
                     }
                 })
@@ -575,9 +581,9 @@ internal static class Program
         }
         finally
         {
-            foreach (IntPtr ptr in blocks)
+            foreach (var block in blocks)
             {
-                Marshal.FreeHGlobal(ptr);
+                Marshal.FreeHGlobal(block.Ptr);
             }
         }
     }

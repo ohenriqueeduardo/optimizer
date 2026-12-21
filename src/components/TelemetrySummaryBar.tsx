@@ -5,6 +5,7 @@ import type { SensorHistoryPoint, SensorReading, SensorSnapshot } from '../types
 export interface TelemetrySummaryBarProps {
   snapshot: SensorSnapshot | null;
   historyMap: Record<string, Array<{ ts: number; value: number }>>;
+  historyVersion?: number;
 }
 
 interface CpuSummary {
@@ -446,10 +447,14 @@ function CpuSparkline({ points, label }: CpuSparklineProps) {
 export const TelemetrySummaryBar = React.memo(function TelemetrySummaryBar({
   snapshot,
   historyMap,
+  historyVersion,
 }: TelemetrySummaryBarProps) {
   const sensors = snapshot?.sensors ?? [];
 
-  const cpu = useMemo(() => extractCpuSummary(sensors, historyMap), [sensors, historyMap]);
+  const cpu = useMemo(
+    () => extractCpuSummary(sensors, historyMap),
+    [sensors, historyMap, historyVersion]
+  );
   const memory = useMemo(() => extractMemorySummary(sensors), [sensors]);
   const gpu = useMemo(() => extractGpuSummary(sensors), [sensors]);
 

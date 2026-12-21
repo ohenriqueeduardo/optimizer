@@ -666,12 +666,22 @@ internal static class Program
                 return result;
             }
 
-            string stdout = proc.StandardOutput.ReadToEnd();
-            if (!proc.WaitForExit(1000))
+            using var cts = new CancellationTokenSource(1000);
+            Task<string> stdoutTask = proc.StandardOutput.ReadToEndAsync(cts.Token);
+            Task<string> stderrTask = proc.StandardError.ReadToEndAsync(cts.Token);
+            Task waitTask = proc.WaitForExitAsync(cts.Token);
+
+            try
+            {
+                Task.WhenAll(stdoutTask, stderrTask, waitTask).GetAwaiter().GetResult();
+            }
+            catch (OperationCanceledException)
             {
                 try { proc.Kill(true); } catch { }
                 return result;
             }
+
+            string stdout = stdoutTask.Result;
 
             foreach (string rawLine in stdout.Split('\n', StringSplitOptions.RemoveEmptyEntries))
             {

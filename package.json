@@ -8,9 +8,12 @@
   "main": "dist-electron/main.cjs",
   "scripts": {
     "dev": "node scripts/dev-runner.mjs",
+    "build:native": "node scripts/build-native.mjs",
     "build": "node scripts/build-electron.mjs",
     "dist": "node scripts/build-electron.mjs --package",
-    "start": "electron ."
+    "start": "electron .",
+    "test": "node --experimental-strip-types --test tests/driverRules.test.mjs tests/wingetParser.test.mjs tests/overlayUtils.test.mjs tests/binResolver.test.mjs tests/sensorHistory.test.mjs tests/diskSmart.test.mjs tests/diskBench.test.mjs",
+    "typecheck": "tsc --noEmit"
   },
   "dependencies": {
     "clsx": "^2.1.1",
@@ -45,6 +48,9 @@
       "dist-electron/**/*",
       "public/**/*",
       "package.json"
+    ],
+    "asarUnpack": [
+      "public/bin/**/*"
     ],
     "publish": [
       {

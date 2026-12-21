@@ -30,6 +30,7 @@ let activeProgress: StabilityTestProgress | null = null;
 let lastErrorMessage: string | undefined;
 let isRunning = false;
 let stoppingByCaller = false;
+let activeRunId = 0;
 
 let cpuProcess: ChildProcess | null = null;
 let gpuProcess: ChildProcess | null = null;
@@ -142,11 +143,20 @@ function buildCurrentProgress(overrideDetail?: string): StabilityTestProgress {
 
 function attachNdjsonReader(
   proc: ChildProcess,
-  target: 'cpu' | 'gpu'
+  target: 'cpu' | 'gpu',
+  runId: number
 ): void {
   let buffer = '';
+  let processSettled = false;
+
+  proc.stdin?.on('error', () => {
+    // Ignorar erros de pipe ao encerrar processo filho
+  });
 
   proc.stdout?.on('data', (chunk: Buffer | string) => {
+    if (runId !== activeRunId) {
+      return;
+    }
     buffer += chunk.toString();
     let nl = buffer.indexOf('\n');
     while (nl !== -1) {
@@ -193,13 +203,21 @@ function attachNdjsonReader(
   });
 
   proc.stderr?.on('data', (chunk: Buffer | string) => {
+    if (runId !== activeRunId) {
+      return;
+    }
     const msg = chunk.toString().trim();
     if (msg.length > 0) {
       console.warn(`[StabilityRunner:${target}] stderr: ${msg}`);
     }
   });
 
-  proc.on('exit', (code) => {
+  const handleProcessTermination = (errMsg?: string, code?: number | null) => {
+    if (processSettled || runId !== activeRunId) {
+      return;
+    }
+    processSettled = true;
+
     if (target === 'cpu' && cpuProcess === proc) {
       cpuProcess = null;
     }
@@ -207,10 +225,16 @@ function attachNdjsonReader(
       gpuProcess = null;
     }
 
-    if (!stoppingByCaller && isRunning && code !== 0 && code !== null) {
-      lastErrorMessage = `Processo ${target.toUpperCase()} encerrado inesperadamente (código ${code}).`;
-      const metrics = target === 'cpu' ? cpuMetrics : gpuMetrics;
-      metrics.errors += 1;
+    if (!stoppingByCaller && isRunning) {
+      if (errMsg) {
+        lastErrorMessage = errMsg;
+        const metrics = target === 'cpu' ? cpuMetrics : gpuMetrics;
+        metrics.errors += 1;
+      } else if (code !== 0 && code !== null && code !== undefined) {
+        lastErrorMessage = `Processo ${target.toUpperCase()} encerrado inesperadamente (código ${code}).`;
+        const metrics = target === 'cpu' ? cpuMetrics : gpuMetrics;
+        metrics.errors += 1;
+      }
     }
 
     // Só encerra o estado global se todos os processos filhos tiverem terminado
@@ -220,6 +244,21 @@ function attachNdjsonReader(
       activeProgress = buildCurrentProgress(lastErrorMessage || 'Teste encerrado.');
       emitStabilityTick(activeProgress);
     }
+  };
+
+  proc.on('error', (err) => {
+    console.error(`[StabilityRunner:${target}] Erro no processo:`, err);
+    handleProcessTermination(
+      `Falha ao iniciar processo ${target.toUpperCase()}: ${err.message}`
+    );
+  });
+
+  proc.on('exit', (code) => {
+    handleProcessTermination(undefined, code);
+  });
+
+  proc.on('close', (code) => {
+    handleProcessTermination(undefined, code);
   });
 }
 
@@ -314,6 +353,8 @@ export async function startStabilityTest(
   }
 
   clearTimers();
+  activeRunId += 1;
+  const runId = activeRunId;
   activeWindow = mainWindow;
   activeConfig = { ...config };
   lastErrorMessage = undefined;
@@ -342,7 +383,7 @@ export async function startStabilityTest(
       stdio: ['pipe', 'pipe', 'pipe'],
     });
     cpuProcess = proc;
-    attachNdjsonReader(proc, 'cpu');
+    attachNdjsonReader(proc, 'cpu', runId);
   }
 
   if (needsGpu && gpuBin) {
@@ -351,7 +392,7 @@ export async function startStabilityTest(
       stdio: ['pipe', 'pipe', 'pipe'],
     });
     gpuProcess = proc;
-    attachNdjsonReader(proc, 'gpu');
+    attachNdjsonReader(proc, 'gpu', runId);
   }
 
   emitStabilityTick(activeProgress);
@@ -374,6 +415,7 @@ async function finishTest(reasonDetail: string): Promise<void> {
     return;
   }
 
+  activeRunId += 1;
   stoppingByCaller = true;
   isRunning = false;
   clearTimers();

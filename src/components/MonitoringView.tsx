@@ -25,6 +25,7 @@ export interface MonitoringViewProps {
   snapshot: SensorSnapshot | null;
   stats: Record<string, SensorStatEntry>;
   historyMap: Record<string, Array<{ ts: number; value: number }>>;
+  historyVersion?: number;
   throttlingEvents: ThrottlingEvent[];
   onResetStats: () => void | Promise<void>;
 }
@@ -205,6 +206,7 @@ export const MonitoringView: React.FC<MonitoringViewProps> = ({
   snapshot,
   stats,
   historyMap,
+  historyVersion,
   throttlingEvents,
   onResetStats,
 }) => {
@@ -349,7 +351,11 @@ export const MonitoringView: React.FC<MonitoringViewProps> = ({
   return (
     <div className="flex flex-col h-full min-h-0 gap-3 select-none">
       {/* Barra superior de resumo de telemetria */}
-      <TelemetrySummaryBar snapshot={snapshot} historyMap={historyMap} />
+      <TelemetrySummaryBar
+        snapshot={snapshot}
+        historyMap={historyMap}
+        historyVersion={historyVersion}
+      />
 
       {/* Banner discreto de status do driver PawnIO */}
       {showPawnIoBanner && (
@@ -609,6 +615,7 @@ export const MonitoringView: React.FC<MonitoringViewProps> = ({
                     title={`${sensor.deviceName} • ${sensor.name}`}
                     unit={sensor.unit}
                     points={points}
+                    historyVersion={historyVersion}
                     throttlingEvents={sensorThrottling}
                     currentValue={stat?.current ?? sensor.value}
                     minValue={stat?.min ?? sensor.value}

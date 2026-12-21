@@ -17,6 +17,7 @@ import {
   SensorSnapshot,
   SensorHistoryPoint,
   SensorTickPayload,
+  ThrottlingEvent,
   StabilityTestConfig,
   StabilityTestProgress,
   StabilityTestStatus,
@@ -125,6 +126,8 @@ const mwApi: MwApi = {
     ipcRenderer.invoke('mw:get-sensor-snapshot'),
   getSensorHistory: (sensorId: string): Promise<SensorHistoryPoint[]> =>
     ipcRenderer.invoke('mw:get-sensor-history', sensorId),
+  getThrottlingEvents: (): Promise<ThrottlingEvent[]> =>
+    ipcRenderer.invoke('mw:get-throttling-events'),
   resetSensorStats: (): Promise<void> => ipcRenderer.invoke('mw:reset-sensor-stats'),
   exportSensorsCsv: (
     sensorIds?: string[]

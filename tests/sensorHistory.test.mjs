@@ -209,3 +209,48 @@ test('exportCsv formats semicolon-delimited UTF-8 CSV with header and optional s
   assert.equal(filteredLines[0], 'Timestamp;SensorId;Name;Unit;Value');
   assert.ok(filteredLines.slice(1).every((line) => line.includes(';cpu-temp;')));
 });
+
+test('coalesces clock-drop throttling emissions per sensorId to once per 5s and clears events on resetStats', () => {
+  const store = new SensorHistoryStore(100);
+
+  // Peak boost clock
+  store.ingest(
+    makeSnapshot(1000, [
+      makeSensor({ id: 'core-0', name: 'Core #0', category: 'clock', value: 5000, unit: 'MHz' }),
+      makeSensor({ id: 'core-1', name: 'Core #1', category: 'clock', value: 5000, unit: 'MHz' }),
+      makeSensor({ id: 'cpu-load', name: 'CPU Total', category: 'load', value: 96, unit: '%' }),
+      makeSensor({ id: 'cpu-temp', name: 'CPU Package', category: 'temperature', value: 90, unit: '°C' }),
+    ])
+  );
+
+  // Continuous throttling every 500 ms for 4.5s -> only first emission per sensor
+  for (const ts of [1500, 2000, 2500, 3000, 3500, 4000, 4500, 5000, 5500, 6000]) {
+    store.ingest(
+      makeSnapshot(ts, [
+        makeSensor({ id: 'core-0', name: 'Core #0', category: 'clock', value: 3800, unit: 'MHz' }),
+        makeSensor({ id: 'core-1', name: 'Core #1', category: 'clock', value: 3800, unit: 'MHz' }),
+        makeSensor({ id: 'cpu-load', name: 'CPU Total', category: 'load', value: 96, unit: '%' }),
+        makeSensor({ id: 'cpu-temp', name: 'CPU Package', category: 'temperature', value: 90, unit: '°C' }),
+      ])
+    );
+  }
+
+  assert.equal(store.getThrottlingEvents().length, 2);
+
+  // After >= 5000 ms (ts=6500), emits again once per sensor
+  const afterCooldown = store.ingest(
+    makeSnapshot(6500, [
+      makeSensor({ id: 'core-0', name: 'Core #0', category: 'clock', value: 3800, unit: 'MHz' }),
+      makeSensor({ id: 'core-1', name: 'Core #1', category: 'clock', value: 3800, unit: 'MHz' }),
+      makeSensor({ id: 'cpu-load', name: 'CPU Total', category: 'load', value: 96, unit: '%' }),
+      makeSensor({ id: 'cpu-temp', name: 'CPU Package', category: 'temperature', value: 90, unit: '°C' }),
+    ])
+  );
+  assert.equal(afterCooldown.throttlingEvents.length, 2);
+  assert.equal(store.getThrottlingEvents().length, 4);
+
+  // resetStats clears throttlingEvents while preserving history
+  store.resetStats();
+  assert.equal(store.getThrottlingEvents().length, 0);
+  assert.ok(store.getHistory('core-0').length > 0);
+});
