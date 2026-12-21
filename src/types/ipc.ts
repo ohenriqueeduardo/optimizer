@@ -323,43 +323,6 @@ export interface InstalledAppItem {
   iconDataUrl?: string;
 }
 
-export interface RamStressResult {
-  writeGBs: number;
-  readGBs: number;
-  testedMB: number;
-  errors: number;
-  passed: boolean;
-  cancelled?: boolean;
-}
-
-export interface DiskSpeedResult {
-  writeMBs: number;
-  readMBs: number;
-  testedMB: number;
-  processedGB: number;
-  targetGB: number;
-  cancelled?: boolean;
-}
-
-export interface StressProgressEvent {
-  kind: 'ram' | 'disk';
-  percent: number;
-  detail: string;
-  writeSpeed: number;
-  readSpeed: number;
-  errors?: number;
-}
-
-export interface StressTelemetry {
-  cpuUsagePercent: number;
-  gpuUsagePercent: number;
-  usedRamPercent: number;
-  usedRamGB: number;
-  totalRamGB: number;
-  cpuTempC: number | null;
-  gpuTempC: number | null;
-}
-
 export type SensorCategory =
   | 'temperature'
   | 'voltage'
@@ -597,11 +560,6 @@ export interface MwApi {
     apps: InstalledAppItem[],
     cleanLeftovers: boolean
   ) => Promise<{ success: boolean; removedFolders: number; freedMB: number }>;
-  runRamStressTest: (mode: '1gb' | 'max', durationSec: number) => Promise<RamStressResult>;
-  runDiskSpeedTest: (targetGB: 1 | 10 | 100) => Promise<DiskSpeedResult>;
-  stopStressTests: () => Promise<void>;
-  onStressProgress: (callback: (event: StressProgressEvent) => void) => () => void;
-  getStressTelemetry: () => Promise<StressTelemetry>;
   getAutoStart: () => Promise<boolean>;
   setAutoStart: (enabled: boolean) => Promise<boolean>;
   getAppSettings: () => Promise<AppSettings>;

@@ -10,16 +10,16 @@ export type TabKey =
   | 'uninstaller'
   | 'drivers'
   | 'overlay'
-  | 'stress'
+  | 'monitoring'
+  | 'stability'
   | 'settings';
 
 export interface NavItemConfig {
   key: TabKey;
   label: string;
   icon: React.ReactNode;
-  badge?: string | number;
-  badgeColor?: string;
   alertDot?: boolean;
+  dotColor?: string;
 }
 
 interface SidebarProps {
@@ -64,18 +64,18 @@ export function Sidebar({
               >
                 <div className="nav-icon-box">{item.icon}</div>
 
-                {item.alertDot && <span className="nav-collapsed-dot bg-amber-400 animate-pulse" />}
+                {item.alertDot && (
+                  <span className={`nav-collapsed-dot animate-pulse ${item.dotColor || 'bg-amber-400'}`} />
+                )}
 
                 <div className="sidebar-reveal flex items-center justify-between flex-1 ml-3.5 min-w-0">
                   <span className="truncate">{item.label}</span>
-                  {item.badge !== undefined && (
+                  {item.alertDot && (
                     <span
-                      className={`text-[11px] px-2 py-0.5 rounded-full ml-2 font-semibold ${
-                        item.badgeColor || 'bg-slate-800 text-slate-300'
+                      className={`w-2 h-2 rounded-full ml-2 shrink-0 animate-pulse ${
+                        item.dotColor || 'bg-amber-400'
                       }`}
-                    >
-                      {item.badge}
-                    </span>
+                    />
                   )}
                 </div>
               </button>
@@ -85,7 +85,10 @@ export function Sidebar({
       </div>
 
       {/* Bottom Footer: Configurações */}
-      <div className="pt-4 border-t border-slate-800/80">
+      <div
+        className="pt-3 mt-2"
+        style={{ borderTop: '1px solid rgba(148, 163, 184, 0.14)' }}
+      >
         <button
           type="button"
           onClick={() => onSelectTab('settings')}
@@ -106,10 +109,12 @@ export function Sidebar({
 
           <div className="sidebar-reveal flex items-center justify-between flex-1 ml-3.5 min-w-0">
             <span className="truncate">Configurações</span>
-            {hasAppUpdate && (
-              <span className="text-[11px] px-2 py-0.5 rounded-full ml-2 font-semibold bg-cyan-500/20 text-cyan-300 border border-cyan-500/30">
-                Nova v.
-              </span>
+            {(hasAppUpdate || (sysInfo && !sysInfo.isAdmin)) && (
+              <span
+                className={`w-2 h-2 rounded-full ml-2 shrink-0 animate-pulse ${
+                  hasAppUpdate ? 'bg-cyan-400' : 'bg-amber-400'
+                }`}
+              />
             )}
           </div>
         </button>

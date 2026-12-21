@@ -18,7 +18,6 @@ import { scanDrivers, installDriverUpdates, rollbackDeviceDriver } from './drive
 import { scanUpgradableApps, upgradeApps, installApps } from './winget';
 import { overlayTelemetry, readOverlayConfig, writeOverlayConfig } from './overlay';
 import { scanInstalledApps, uninstallApps } from './uninstaller';
-import { getStressTelemetry, runDiskStressTest, runRamStressTest, stopStressTests } from './stressTest';
 import {
   exportSensorsCsv,
   getSensorHistory,
@@ -1018,14 +1017,6 @@ app.whenReady().then(async () => {
 
   ipcMain.handle('mw:scan-upgradable-apps', () => scanUpgradableApps());
   ipcMain.handle('mw:scan-installed-apps', () => scanInstalledApps());
-  ipcMain.handle('mw:run-ram-speed', (_event, payload: { mode: '1gb' | 'max'; durationSec: number }) =>
-    runRamStressTest(payload?.mode || '1gb', payload?.durationSec || 30, mainWindow)
-  );
-  ipcMain.handle('mw:run-disk-speed', (_event, targetGB: 1 | 10 | 100) =>
-    runDiskStressTest(targetGB || 1, mainWindow)
-  );
-  ipcMain.handle('mw:stop-stress-tests', () => stopStressTests());
-  ipcMain.handle('mw:get-stress-telemetry', () => getStressTelemetry());
   ipcMain.handle(
     'mw:uninstall-apps',
     (

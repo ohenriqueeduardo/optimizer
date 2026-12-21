@@ -1,16 +1,25 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Download, Flame, Gauge, Monitor, RefreshCw, RotateCcw, Trash2, Wrench } from 'lucide-react';
+import { Activity, Download, Flame, Gauge, Monitor, RefreshCw, RotateCcw, Trash2, Wrench } from 'lucide-react';
 import {
   AppSettings,
   AppUpdateInfo,
+  DriverOperationResult,
   DriverScanResult,
+  DriverUpdateProgressEvent,
   InstalledAppItem,
+  InstalledDriverItem,
   LiveMetrics,
   OptimizationComparisonState,
   OverlayConfig,
   OverlayMetrics,
+  SensorHistoryPoint,
+  SensorSnapshot,
+  SensorStatEntry,
+  StabilityTestConfig,
+  StabilityTestStatus,
   SystemInfo,
   TaskProgressEvent,
+  ThrottlingEvent,
   UpgradableApp,
   WindowsUpdateStatus
 } from './types/ipc';
@@ -18,14 +27,17 @@ import { DEEP_OPTIMIZATION_TASKS, INSTALLABLE_APPS, WEEKLY_OPTIMIZATION_TASKS } 
 import { NavItemConfig, Sidebar, TabKey } from './components/Sidebar';
 import { TopBar } from './components/TopBar';
 import { ConsoleDrawer } from './components/ConsoleDrawer';
-import { DashboardView } from './components/DashboardView';
-import { UpdaterView } from './components/UpdaterView';
+import { DashboardLastRuns, DashboardView } from './components/DashboardView';
+import { UpdaterView, classifyUpgradableApp, formatEstimatedSize } from './components/UpdaterView';
 import { InstallerView } from './components/InstallerView';
 import { DriversView } from './components/DriversView';
 import { OverlayView } from './components/OverlayView';
-import { StressTestView } from './components/StressTestView';
+import { MonitoringView } from './components/MonitoringView';
+import { StabilityTestView } from './components/StabilityTestView';
 import { UninstallerView } from './components/UninstallerView';
 import { SettingsView } from './components/SettingsView';
+
+const SENSOR_HISTORY_LIMIT = 3600;
 
 function toggleId(id: string, setter: React.Dispatch<React.SetStateAction<string[]>>) {
   setter((prev) => (prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]));
@@ -40,6 +52,8 @@ export default function App() {
 
   const [driverScan, setDriverScan] = useState<DriverScanResult | null>(null);
   const [driverLoading, setDriverLoading] = useState(false);
+  const [driverProgress, setDriverProgress] = useState<DriverUpdateProgressEvent | null>(null);
+  const [lastDriverResult, setLastDriverResult] = useState<DriverOperationResult | null>(null);
 
   const [selectedInstallIds, setSelectedInstallIds] = useState<string[]>([]);
 
@@ -53,6 +67,13 @@ export default function App() {
 
   const [isExecuting, setIsExecuting] = useState(false);
   const [currentProgress, setCurrentProgress] = useState<TaskProgressEvent | null>(null);
+
+  // Persistent OCCT Monitoring & Stability Test state
+  const [sensorSnapshot, setSensorSnapshot] = useState<SensorSnapshot | null>(null);
+  const [sensorStats, setSensorStats] = useState<Record<string, SensorStatEntry>>({});
+  const [sensorHistoryMap, setSensorHistoryMap] = useState<Record<string, SensorHistoryPoint[]>>({});
+  const [throttlingEvents, setThrottlingEvents] = useState<ThrottlingEvent[]>([]);
+  const [stabilityStatus, setStabilityStatus] = useState<StabilityTestStatus | null>(null);
   const [consoleLogs, setConsoleLogs] = useState<string[]>([]);
   const [rebootCountdown, setRebootCountdown] = useState<number | null>(null);
   const [comparison, setComparison] = useState<OptimizationComparisonState | null>(null);
@@ -70,7 +91,27 @@ export default function App() {
     appVersion: '2.8.0'
   });
   const [updatePopupDismissed, setUpdatePopupDismissed] = useState(false);
+  const [lastRuns, setLastRuns] = useState<DashboardLastRuns>(() => {
+    try {
+      const raw = localStorage.getItem('hqtech_last_runs');
+      return raw ? (JSON.parse(raw) as DashboardLastRuns) : {};
+    } catch {
+      return {};
+    }
+  });
   const trayHandlerRef = useRef<(action: 'upgrade-all' | 'run-weekly' | 'run-deep' | 'check-updates') => void>(() => {});
+
+  function recordLastRun(key: keyof DashboardLastRuns) {
+    setLastRuns((prev) => {
+      const next = { ...prev, [key]: Date.now() };
+      try {
+        localStorage.setItem('hqtech_last_runs', JSON.stringify(next));
+      } catch {
+        // Ignore storage quota errors
+      }
+      return next;
+    });
+  }
 
   async function refreshSystemInfo() {
     const info = await window.mwApi.getSystemInfo();
@@ -92,6 +133,69 @@ export default function App() {
       setDriverScan(await window.mwApi.scanDrivers());
     } finally {
       setDriverLoading(false);
+    }
+  }
+
+  async function handleInstallDrivers(deviceIds?: string[]) {
+    if (isExecuting) return;
+
+    // If user clicked a single vendor-fallback GPU item, open its official portal directly without triggering restore-point/re-scan overhead
+    if (deviceIds && deviceIds.length === 1 && driverScan) {
+      const targetDev = driverScan.installedDrivers.find((d) => d.deviceId === deviceIds[0]);
+      if (targetDev?.availableUpdate?.source === 'vendor-fallback' && targetDev.availableUpdate.vendorPortalUrl) {
+        await window.mwApi.openSystemUri(targetDev.availableUpdate.vendorPortalUrl);
+        return;
+      }
+    }
+
+    setIsExecuting(true);
+    setLastDriverResult(null);
+    setDriverProgress({
+      jobId: 'init',
+      stage: 'restore-point',
+      currentDeviceIndex: 0,
+      totalDevices: deviceIds?.length || 1,
+      percent: 4,
+      message: 'Iniciando atualização oficial WHQL (Ponto de Restauração → Download → Backup → Instalação)...'
+    });
+    setConsoleLogs([
+      `=== Iniciando Atualização Oficial de Driver(s) WHQL (${deviceIds ? deviceIds.length : 'Todos pendentes'}) ===`
+    ]);
+    try {
+      const res = await window.mwApi.installDrivers(`drv-upd-${Date.now()}`, deviceIds);
+      setLastDriverResult(res);
+      await handleScanDrivers();
+      if (res.updatedCount > 0) {
+        await handleCheckWindowsUpdate();
+      }
+    } finally {
+      setIsExecuting(false);
+    }
+  }
+
+  async function handleRollbackDriver(device: InstalledDriverItem) {
+    if (isExecuting || !device.backup) return;
+    setIsExecuting(true);
+    setLastDriverResult(null);
+    setDriverProgress({
+      jobId: 'rollback-init',
+      deviceId: device.deviceId,
+      deviceName: device.deviceName,
+      stage: 'rollback',
+      currentDeviceIndex: 1,
+      totalDevices: 1,
+      percent: 25,
+      message: `Revertendo driver de ${device.deviceName} para v${device.backup.driverVersion}...`
+    });
+    setConsoleLogs([
+      `=== Revertendo Driver com 1 Clique: ${device.deviceName} -> Backup v${device.backup.driverVersion} ===`
+    ]);
+    try {
+      const res = await window.mwApi.rollbackDriver(`drv-rb-${Date.now()}`, device.deviceId);
+      setLastDriverResult(res);
+      await handleScanDrivers();
+    } finally {
+      setIsExecuting(false);
     }
   }
 
@@ -117,13 +221,13 @@ export default function App() {
     }
   }
 
-  async function handleRunUninstaller(cleanLeftovers: boolean) {
+  async function handleRunUninstaller() {
     if (isExecuting || selectedUninstallIds.length === 0) return;
     const apps = installedApps.filter((a) => selectedUninstallIds.includes(a.id));
     setIsExecuting(true);
-    setConsoleLogs([`=== Desinstalando ${apps.length} aplicativo(s)${cleanLeftovers ? ' + Limpeza de Resquícios' : ''} ===`]);
+    setConsoleLogs([`=== Desinstalando ${apps.length} aplicativo(s) + Limpeza Profunda (Pastas, Registro & Rastros) ===`]);
     try {
-      await window.mwApi.uninstallApps(`uninstall-${Date.now()}`, apps, cleanLeftovers);
+      await window.mwApi.uninstallApps(`uninstall-${Date.now()}`, apps, true);
       await handleScanInstalledApps();
       setSelectedUninstallIds([]);
     } finally {
@@ -176,11 +280,53 @@ export default function App() {
       }
     });
 
+    window.mwApi
+      .getSensorSnapshot()
+      .then((snap) => {
+        if (snap) setSensorSnapshot(snap);
+      })
+      .catch(() => undefined);
+
+    window.mwApi
+      .getStabilityStatus()
+      .then((status) => setStabilityStatus(status))
+      .catch(() => undefined);
+
+    const unsubSensorTick = window.mwApi.onSensorTick((payload) => {
+      setSensorSnapshot(payload.snapshot);
+      setSensorStats(payload.stats);
+      setThrottlingEvents(payload.throttlingEvents);
+      setSensorHistoryMap((prev) => {
+        const next: Record<string, SensorHistoryPoint[]> = { ...prev };
+        const ts = payload.snapshot.ts;
+        for (const reading of payload.snapshot.sensors) {
+          if (!Number.isFinite(reading.value)) continue;
+          const existing = next[reading.id] ?? [];
+          const appended = [...existing, { ts, value: reading.value }];
+          next[reading.id] =
+            appended.length > SENSOR_HISTORY_LIMIT
+              ? appended.slice(appended.length - SENSOR_HISTORY_LIMIT)
+              : appended;
+        }
+        return next;
+      });
+    });
+
+    const unsubStabilityTick = window.mwApi.onStabilityTick((progress) => {
+      setStabilityStatus((prev) => ({
+        running: progress.running,
+        config: prev?.config ?? { mode: progress.mode, durationSec: progress.durationSec },
+        progress,
+      }));
+    });
+
     return () => {
       unsubOverlayCfg();
       unsubOverlayMetrics();
       unsubAutoStart();
       unsubUpdate();
+      unsubSensorTick();
+      unsubStabilityTick();
     };
   }, []);
 
@@ -204,13 +350,14 @@ export default function App() {
   useEffect(() => {
     refreshSystemInfo();
 
-    // Stagger heavy initial PowerShell scans so the UI opens smoothly without stuttering
-    const driversTimer = setTimeout(() => {
-      handleScanDrivers();
+    // Sequence initial WUA-backed scans cleanly so both Microsoft.Update.Session queries do not contend on wuaueng simultaneously
+    let cancelled = false;
+    const initTimer = setTimeout(async () => {
+      await handleScanDrivers();
+      if (!cancelled) {
+        await handleCheckWindowsUpdate();
+      }
     }, 600);
-    const wuTimer = setTimeout(() => {
-      handleCheckWindowsUpdate();
-    }, 1500);
 
     const unsub = window.mwApi.onTaskProgress((ev) => {
       setCurrentProgress(ev);
@@ -228,14 +375,19 @@ export default function App() {
       }
     });
 
+    const unsubDriver = window.mwApi.onDriverProgress((ev) => {
+      setDriverProgress(ev);
+    });
+
     const unsubTray = window.mwApi.onTrayAction((action) => {
       trayHandlerRef.current(action);
     });
 
     return () => {
-      clearTimeout(driversTimer);
-      clearTimeout(wuTimer);
+      cancelled = true;
+      clearTimeout(initTimer);
       unsub();
+      unsubDriver();
       unsubTray();
     };
   }, []);
@@ -307,6 +459,7 @@ export default function App() {
     const chosen = mode === 'weekly' ? WEEKLY_OPTIMIZATION_TASKS : DEEP_OPTIMIZATION_TASKS;
     if (chosen.length === 0) return;
 
+    recordLastRun(mode);
     setIsExecuting(true);
     setConsoleLogs([
       `=== Iniciando ${mode === 'weekly' ? 'Otimização Semanal' : 'Otimização Profunda (Longo Prazo)'} ===`
@@ -320,12 +473,25 @@ export default function App() {
 
   async function handleRunUpgradeAll(onlySelected = false) {
     if (isExecuting) return;
+    recordLastRun('upgrade');
     setIsExecuting(true);
     setConsoleLogs(['=== Iniciando Atualização Universal de Aplicativos (Winget + Microsoft Store) ===']);
     await window.mwApi.upgradeAllApps(`upg-${Date.now()}`, {
       winget: true,
       msStore: true,
       selectedIds: onlySelected && selectedUpgradeIds.length > 0 ? selectedUpgradeIds : undefined
+    });
+  }
+
+  async function handleUpgradeOneApp(appId: string) {
+    if (isExecuting) return;
+    recordLastRun('upgrade');
+    setIsExecuting(true);
+    setConsoleLogs([`=== Atualizando aplicativo individual: ${appId} ===`]);
+    await window.mwApi.upgradeAllApps(`upg-${Date.now()}`, {
+      winget: true,
+      msStore: false,
+      selectedIds: [appId]
     });
   }
 
@@ -348,53 +514,64 @@ export default function App() {
     );
   }
 
+  const pendingOfficialDriverUpdates =
+    driverScan?.installedDrivers.filter((d) => d.status === 'update-available').length || 0;
   const hasWindowsUpdates = (wuStatus?.pendingCount || 0) > 0 || !!wuStatus?.rebootRequired;
   const hasDriverAlerts =
-    (driverScan?.problemDevices.length || 0) > 0 || (wuStatus?.driverUpdatesCount || 0) > 0;
+    (driverScan?.problemDevices.length || 0) > 0 ||
+    pendingOfficialDriverUpdates > 0 ||
+    (wuStatus?.driverUpdatesCount || 0) > 0;
 
   const navItems: NavItemConfig[] = [
     {
       key: 'dashboard',
-      label: 'Home Page',
+      label: 'Início',
       icon: <Monitor className="w-5 h-5" />,
-      alertDot: hasWindowsUpdates || hasDriverAlerts
+      alertDot: hasWindowsUpdates || hasDriverAlerts,
+      dotColor: 'bg-amber-400'
     },
     {
       key: 'updater',
-      label: 'Atualizador de Apps',
+      label: 'Atualizador',
       icon: <RefreshCw className="w-5 h-5" />,
-      badge: upgradableApps.length > 0 ? upgradableApps.length : undefined,
-      badgeColor: 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
+      alertDot: upgradableApps.length > 0,
+      dotColor: 'bg-emerald-400'
     },
     {
       key: 'installer',
-      label: 'Instalador de Programas',
+      label: 'Instalar Apps',
       icon: <Download className="w-5 h-5" />
     },
     {
       key: 'uninstaller',
-      label: 'Desinstalador de Apps',
+      label: 'Desinstalador',
       icon: <Trash2 className="w-5 h-5" />
     },
     {
       key: 'drivers',
       label: 'Windows Update & Drivers',
       icon: <Wrench className="w-5 h-5" />,
-      badge: hasWindowsUpdates || hasDriverAlerts ? 'Alerta' : undefined,
-      badgeColor: 'bg-amber-500/20 text-amber-300 border border-amber-500/40',
-      alertDot: hasWindowsUpdates || hasDriverAlerts
+      alertDot: hasWindowsUpdates || hasDriverAlerts,
+      dotColor: 'bg-amber-400'
     },
     {
       key: 'overlay',
-      label: 'Overlay',
+      label: 'Sobreposição',
       icon: <Gauge className="w-5 h-5" />,
-      badge: overlayConfig?.enabled ? 'ON' : undefined,
-      badgeColor: 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
+      alertDot: Boolean(overlayConfig?.enabled),
+      dotColor: 'bg-emerald-400'
     },
     {
-      key: 'stress',
-      label: 'Stress Test',
-      icon: <Flame className="w-5 h-5" />
+      key: 'monitoring',
+      label: 'Monitoramento',
+      icon: <Activity className="w-5 h-5" />
+    },
+    {
+      key: 'stability',
+      label: 'Teste de Estabilidade',
+      icon: <Flame className="w-5 h-5" />,
+      alertDot: Boolean(stabilityStatus?.running),
+      dotColor: 'bg-cyan-400'
     }
   ];
 
@@ -421,10 +598,13 @@ export default function App() {
       <main className="main-viewport">
         <TopBar
           pageTitle={
-            activeTab === 'settings'
+            activeTab === 'updater'
+              ? 'HQ_TECH - Atualizador de Aplicativos'
+              : activeTab === 'settings'
               ? 'Configurações'
               : navItems.find((n) => n.key === activeTab)?.label || 'Visão Geral'
           }
+          showBrand={activeTab === 'updater'}
           sysInfo={sysInfo}
         />
 
@@ -434,7 +614,8 @@ export default function App() {
             activeTab === 'overlay' ||
             activeTab === 'updater' ||
             activeTab === 'uninstaller' ||
-            activeTab === 'stress'
+            activeTab === 'monitoring' ||
+            activeTab === 'stability'
               ? 'overflow-hidden py-4'
               : 'overflow-y-auto py-6'
           }`}
@@ -444,8 +625,10 @@ export default function App() {
               activeTab === 'dashboard' ||
               activeTab === 'overlay' ||
               activeTab === 'updater' ||
+              activeTab === 'installer' ||
               activeTab === 'uninstaller' ||
-              activeTab === 'stress'
+              activeTab === 'monitoring' ||
+              activeTab === 'stability'
                 ? 'h-full'
                 : ''
             }`}
@@ -457,14 +640,13 @@ export default function App() {
                 wuStatus={wuStatus}
                 wuLoading={wuLoading}
                 driverScan={driverScan}
-                driverLoading={driverLoading}
                 hasWindowsUpdates={hasWindowsUpdates}
+                upgradableCount={upgradableApps.length}
                 isExecuting={isExecuting}
-                onNavigate={handleSelectTab}
+                lastRuns={lastRuns}
                 onRunOptimization={handleRunOptimization}
                 onRunUpgradeAll={() => handleRunUpgradeAll(false)}
                 onCheckWindowsUpdate={handleCheckWindowsUpdate}
-                onScanDrivers={handleScanDrivers}
               />
             )}
 
@@ -480,6 +662,7 @@ export default function App() {
                 onClearAll={() => setSelectedUpgradeIds([])}
                 onUpgradeSelected={() => handleRunUpgradeAll(true)}
                 onUpgradeAll={() => handleRunUpgradeAll(false)}
+                onUpgradeOne={handleUpgradeOneApp}
               />
             )}
 
@@ -488,6 +671,7 @@ export default function App() {
                 selectedIds={selectedInstallIds}
                 isExecuting={isExecuting}
                 onToggleId={(id) => toggleId(id, setSelectedInstallIds)}
+                onSelectIds={(ids) => setSelectedInstallIds(ids)}
                 onSelectAll={() => setSelectedInstallIds(INSTALLABLE_APPS.map((a) => a.id))}
                 onClearAll={() => setSelectedInstallIds([])}
                 onInstallSelected={handleRunInstaller}
@@ -511,12 +695,19 @@ export default function App() {
             {activeTab === 'drivers' && (
               <DriversView
                 driverScan={driverScan}
+                driverProgress={driverProgress}
+                lastDriverResult={lastDriverResult}
                 wuStatus={wuStatus}
                 wuLoading={wuLoading}
                 isScanning={driverLoading}
                 isExecuting={isExecuting}
+                isAdmin={Boolean(sysInfo?.isAdmin)}
                 onScanDrivers={handleScanDrivers}
                 onCheckWindowsUpdate={handleCheckWindowsUpdate}
+                onInstallDrivers={handleInstallDrivers}
+                onRollbackDriver={handleRollbackDriver}
+                onRelaunchAdmin={() => window.mwApi.relaunchAsAdmin()}
+                onRebootPc={() => setRebootCountdown(10)}
                 onInstallPortalApp={async (portal) => {
                   if (isExecuting || !portal.wingetId) return;
                   setIsExecuting(true);
@@ -550,7 +741,38 @@ export default function App() {
               />
             )}
 
-            {activeTab === 'stress' && <StressTestView />}
+            {activeTab === 'monitoring' && (
+              <MonitoringView
+                snapshot={sensorSnapshot}
+                stats={sensorStats}
+                historyMap={sensorHistoryMap}
+                throttlingEvents={throttlingEvents}
+                onResetStats={async () => {
+                  await window.mwApi.resetSensorStats();
+                  setSensorStats({});
+                  setThrottlingEvents([]);
+                }}
+              />
+            )}
+
+            {activeTab === 'stability' && (
+              <StabilityTestView
+                snapshot={sensorSnapshot}
+                stats={sensorStats}
+                historyMap={sensorHistoryMap}
+                throttlingEvents={throttlingEvents}
+                stabilityStatus={stabilityStatus}
+                onStartTest={async (config: StabilityTestConfig) => {
+                  const next = await window.mwApi.startStabilityTest(config);
+                  setStabilityStatus(next);
+                }}
+                onStopTest={async () => {
+                  await window.mwApi.stopStabilityTest();
+                  const next = await window.mwApi.getStabilityStatus();
+                  setStabilityStatus(next);
+                }}
+              />
+            )}
 
             {activeTab === 'settings' && (
               <SettingsView
@@ -577,25 +799,22 @@ export default function App() {
           currentProgress={currentProgress}
           consoleLogs={consoleLogs}
           isExecuting={isExecuting}
+          rightSummary={
+            activeTab === 'updater' && upgradableApps.length > 0
+              ? `${selectedUpgradeIds.length} selecionados • Total: ${formatEstimatedSize(
+                  upgradableApps
+                    .filter((a) => selectedUpgradeIds.includes(a.id))
+                    .reduce((acc, a) => acc + classifyUpgradableApp(a).estimatedMB, 0)
+                )}`
+              : undefined
+          }
           onClearLogs={() => setConsoleLogs([])}
         />
       </main>
 
       {appUpdate && appUpdate.available && !updatePopupDismissed && (
-        <div
-          className="fixed inset-0 flex items-center justify-center p-4"
-          style={{
-            position: 'fixed',
-            top: 0,
-            right: 0,
-            bottom: 0,
-            left: 0,
-            backgroundColor: 'rgba(11, 13, 16, 0.86)',
-            backdropFilter: 'blur(8px)',
-            zIndex: 1000
-          }}
-        >
-          <div className="glass-card p-6 w-full space-y-4" style={{ maxWidth: '460px' }}>
+        <div className="modal-backdrop">
+          <div className="glass-card modal-panel p-6 w-full space-y-4" style={{ maxWidth: '460px' }}>
             <div className="flex items-center gap-3">
               <div className="w-10 h-10 rounded-xl bg-cyan-500/15 border border-cyan-500/30 flex items-center justify-center text-cyan-300 shrink-0">
                 <Download className="w-5 h-5" />
@@ -655,20 +874,8 @@ export default function App() {
       )}
 
       {comparison && comparison.after && (
-        <div
-          className="fixed inset-0 flex items-center justify-center p-4"
-          style={{
-            position: 'fixed',
-            top: 0,
-            right: 0,
-            bottom: 0,
-            left: 0,
-            backgroundColor: 'rgba(11, 13, 16, 0.86)',
-            backdropFilter: 'blur(8px)',
-            zIndex: 1000
-          }}
-        >
-          <div className="glass-card p-6 w-full space-y-5" style={{ maxWidth: '580px' }}>
+        <div className="modal-backdrop">
+          <div className="glass-card modal-panel p-6 w-full space-y-5" style={{ maxWidth: '580px' }}>
             <div className="flex items-center justify-between gap-3">
               <div>
                 <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-cyan-500/15 border border-cyan-500/30 text-cyan-300 text-[11px] font-mono font-bold">
@@ -767,20 +974,8 @@ export default function App() {
       )}
 
       {rebootCountdown !== null && (
-        <div
-          className="fixed inset-0 flex items-center justify-center p-4"
-          style={{
-            position: 'fixed',
-            top: 0,
-            right: 0,
-            bottom: 0,
-            left: 0,
-            backgroundColor: 'rgba(11, 13, 16, 0.86)',
-            backdropFilter: 'blur(8px)',
-            zIndex: 1000
-          }}
-        >
-          <div className="glass-card p-6 max-w-2xl w-full space-y-4" style={{ maxWidth: '440px' }}>
+        <div className="modal-backdrop">
+          <div className="glass-card modal-panel p-6 max-w-2xl w-full space-y-4" style={{ maxWidth: '440px' }}>
             <div className="flex items-center gap-3">
               <div className="w-10 h-10 rounded-xl bg-cyan-500/15 border border-cyan-500/30 flex items-center justify-center text-cyan-300 shrink-0">
                 <RotateCcw className="w-5 h-5" />
