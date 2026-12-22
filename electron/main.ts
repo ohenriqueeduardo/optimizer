@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, globalShortcut, ipcMain, Menu, nativeImage, net, Notification, screen, shell, Tray } from 'electron';
+import { app, BrowserWindow, globalShortcut, ipcMain, Menu, nativeImage, net, Notification, screen, shell, Tray } from 'electron';
 import path from 'path';
 import fs from 'fs';
 import os from 'os';
@@ -6,11 +6,9 @@ import { spawn, spawnSync } from 'child_process';
 import {
   AppSettings,
   AppUpdateInfo,
-  DiskBenchRequest,
   OptimizationComparisonState,
   OptimizationSnapshot,
-  OverlayConfig,
-  StabilityTestConfig
+  OverlayConfig
 } from '../src/types/ipc';
 import { runPowerShell, sendProgress } from './ps';
 import { getSystemInfo, getLiveMetrics, checkWindowsUpdate } from './system';
@@ -18,25 +16,6 @@ import { scanDrivers, installDriverUpdates, rollbackDeviceDriver } from './drive
 import { scanUpgradableApps, upgradeApps, installApps } from './winget';
 import { overlayTelemetry, readOverlayConfig, writeOverlayConfig } from './overlay';
 import { scanInstalledApps, uninstallApps } from './uninstaller';
-import {
-  exportSensorsCsv,
-  getSensorHistory,
-  getSensorSnapshot,
-  getSensorStats,
-  getThrottlingEvents,
-  installPawnIoDriver,
-  resetSensorStats,
-  startSensorDaemon,
-  stopSensorDaemon
-} from './sensorDaemon';
-import {
-  getStabilityStatus,
-  listGpuAdapters,
-  startStabilityTest,
-  stopStabilityTest
-} from './stabilityRunner';
-import { scanSmartDrives } from './diskSmart';
-import { cleanupOrphanBenchFiles, runDiskBench } from './diskBench';
 
 let mainWindow: BrowserWindow | null = null;
 let overlayWindow: BrowserWindow | null = null;
@@ -62,24 +41,6 @@ interface SchedulerState {
   autoStartEnabled?: boolean;
   autoCheckAppUpdates?: boolean;
   notificationsEnabled?: boolean;
-}
-
-function getActiveDriveRoots(): string[] {
-  if (process.platform !== 'win32') {
-    return ['/'];
-  }
-  const roots: string[] = [];
-  for (let code = 65; code <= 90; code++) {
-    const driveRoot = `${String.fromCharCode(code)}:\\`;
-    try {
-      if (fs.existsSync(driveRoot)) {
-        roots.push(driveRoot);
-      }
-    } catch {
-      // Ignore inaccessible drive roots
-    }
-  }
-  return roots;
 }
 
 function getSchedulerStatePath(): string {
@@ -1103,62 +1064,6 @@ app.whenReady().then(async () => {
     await shell.openPath(app.getPath('userData'));
   });
 
-  ipcMain.handle('mw:get-sensor-snapshot', () => getSensorSnapshot());
-  ipcMain.handle('mw:get-sensor-history', (_event, sensorId: string) => getSensorHistory(sensorId));
-  ipcMain.handle('mw:get-sensor-stats', () => getSensorStats());
-  ipcMain.handle('mw:get-throttling-events', () => getThrottlingEvents());
-  ipcMain.handle('mw:reset-sensor-stats', () => {
-    resetSensorStats();
-  });
-  ipcMain.handle('mw:export-sensors-csv', async (_event, sensorIds?: string[]) => {
-    try {
-      const csv = exportSensorsCsv(sensorIds);
-      const timestamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
-      const defaultPath = path.join(app.getPath('downloads'), `hq-sensores-${timestamp}.csv`);
-      const dialogOptions = {
-        title: 'Exportar histórico de sensores (CSV)',
-        defaultPath,
-        filters: [{ name: 'CSV (UTF-8)', extensions: ['csv'] }]
-      };
-      const saveResult =
-        mainWindow && !mainWindow.isDestroyed()
-          ? await dialog.showSaveDialog(mainWindow, dialogOptions)
-          : await dialog.showSaveDialog(dialogOptions);
-
-      if (saveResult.canceled || !saveResult.filePath) {
-        return { success: false, canceled: true };
-      }
-
-      fs.writeFileSync(saveResult.filePath, csv, 'utf8');
-      return { success: true, filePath: saveResult.filePath };
-    } catch (err) {
-      return {
-        success: false,
-        error: err instanceof Error ? err.message : String(err)
-      };
-    }
-  });
-  ipcMain.handle('mw:install-pawnio', () => installPawnIoDriver());
-
-  ipcMain.handle('mw:start-stability-test', async (_event, config: StabilityTestConfig) => {
-    try {
-      await startStabilityTest(config, mainWindow);
-      return getStabilityStatus();
-    } catch (err) {
-      return {
-        ...getStabilityStatus(),
-        errorMessage: err instanceof Error ? err.message : String(err)
-      };
-    }
-  });
-  ipcMain.handle('mw:stop-stability-test', () => stopStabilityTest());
-  ipcMain.handle('mw:get-stability-status', () => getStabilityStatus());
-  ipcMain.handle('mw:list-gpu-adapters', () => listGpuAdapters());
-  ipcMain.handle('mw:get-smart-drives', () => scanSmartDrives());
-  ipcMain.handle('mw:run-disk-bench', (_event, request: DiskBenchRequest) =>
-    runDiskBench(request, mainWindow)
-  );
-
   overlayTelemetry.subscribe((metrics) => {
     if (overlayWindow && !overlayWindow.isDestroyed()) {
       overlayWindow.webContents.send('mw:overlay-metrics', metrics);
@@ -1193,8 +1098,6 @@ app.whenReady().then(async () => {
   createWindow();
   createTray();
   applyOverlayConfig(readOverlayConfig());
-  startSensorDaemon(mainWindow);
-  cleanupOrphanBenchFiles(getActiveDriveRoots());
 
   if (app.isPackaged && !readSchedulerState().autoStartConfigured) {
     setAutoStartEnabled(true);
@@ -1220,8 +1123,6 @@ app.whenReady().then(async () => {
 
 app.on('before-quit', () => {
   isQuitting = true;
-  stopSensorDaemon();
-  void stopStabilityTest();
   overlayTelemetry.stop();
   globalShortcut.unregisterAll();
   destroyOverlayWindow();

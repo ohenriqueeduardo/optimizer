@@ -10,8 +10,6 @@ export type TabKey =
   | 'uninstaller'
   | 'drivers'
   | 'overlay'
-  | 'monitoring'
-  | 'stability'
   | 'settings';
 
 export interface NavItemConfig {

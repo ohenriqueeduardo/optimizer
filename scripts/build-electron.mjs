@@ -4,16 +4,12 @@ import { spawnSync } from 'child_process';
 import path from 'path';
 import fs from 'fs';
 import { fileURLToPath } from 'url';
-import { ensureNativeBinaries } from './build-native.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const rootDir = path.resolve(__dirname, '..');
 
 async function build() {
-  console.log('[HQ Tech Build] Verifying native runners in public/bin...');
-  ensureNativeBinaries();
-
   console.log('[HQ Tech Build] Compiling Electron main & preload...');
   fs.mkdirSync(path.join(rootDir, 'dist-electron'), { recursive: true });
   fs.mkdirSync(path.join(rootDir, 'dist'), { recursive: true });

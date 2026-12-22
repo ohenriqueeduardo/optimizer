@@ -13,25 +13,8 @@ import {
   OverlayConfig,
   OverlayMetrics,
   InstalledAppItem,
-  MwApi,
-  SensorSnapshot,
-  SensorHistoryPoint,
-  SensorTickPayload,
-  ThrottlingEvent,
-  StabilityTestConfig,
-  StabilityTestProgress,
-  StabilityTestStatus,
-  GpuAdapterInfo,
-  SmartDriveInfo,
-  DiskBenchRequest,
-  DiskBenchResult
+  MwApi
 } from '../src/types/ipc';
-
-function subscribeChannel<T>(channel: string, callback: (data: T) => void): () => void {
-  const listener = (_event: unknown, data: T) => callback(data);
-  ipcRenderer.on(channel, listener);
-  return () => ipcRenderer.removeListener(channel, listener);
-}
 
 const mwApi: MwApi = {
   getSystemInfo: (): Promise<SystemInfo> => ipcRenderer.invoke('mw:get-system-info'),
@@ -121,33 +104,7 @@ const mwApi: MwApi = {
     const listener = (_event: unknown, enabled: boolean) => callback(enabled);
     ipcRenderer.on('mw:auto-start-changed', listener);
     return () => ipcRenderer.removeListener('mw:auto-start-changed', listener);
-  },
-  getSensorSnapshot: (): Promise<SensorSnapshot | null> =>
-    ipcRenderer.invoke('mw:get-sensor-snapshot'),
-  getSensorHistory: (sensorId: string): Promise<SensorHistoryPoint[]> =>
-    ipcRenderer.invoke('mw:get-sensor-history', sensorId),
-  getThrottlingEvents: (): Promise<ThrottlingEvent[]> =>
-    ipcRenderer.invoke('mw:get-throttling-events'),
-  resetSensorStats: (): Promise<void> => ipcRenderer.invoke('mw:reset-sensor-stats'),
-  exportSensorsCsv: (
-    sensorIds?: string[]
-  ): Promise<{ success: boolean; filePath?: string; canceled?: boolean; error?: string }> =>
-    ipcRenderer.invoke('mw:export-sensors-csv', sensorIds),
-  installPawnIoDriver: (): Promise<{ success: boolean; message: string }> =>
-    ipcRenderer.invoke('mw:install-pawnio'),
-  onSensorTick: (callback: (payload: SensorTickPayload) => void) =>
-    subscribeChannel('mw:sensor-tick', callback),
-  startStabilityTest: (config: StabilityTestConfig): Promise<StabilityTestStatus> =>
-    ipcRenderer.invoke('mw:start-stability-test', config),
-  stopStabilityTest: (): Promise<void> => ipcRenderer.invoke('mw:stop-stability-test'),
-  getStabilityStatus: (): Promise<StabilityTestStatus> =>
-    ipcRenderer.invoke('mw:get-stability-status'),
-  onStabilityTick: (callback: (progress: StabilityTestProgress) => void) =>
-    subscribeChannel('mw:stability-tick', callback),
-  listGpuAdapters: (): Promise<GpuAdapterInfo[]> => ipcRenderer.invoke('mw:list-gpu-adapters'),
-  getSmartDrives: (): Promise<SmartDriveInfo[]> => ipcRenderer.invoke('mw:get-smart-drives'),
-  runDiskBench: (request: DiskBenchRequest): Promise<DiskBenchResult> =>
-    ipcRenderer.invoke('mw:run-disk-bench', request)
+  }
 };
 
 contextBridge.exposeInMainWorld('mwApi', mwApi);

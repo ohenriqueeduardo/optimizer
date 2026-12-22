@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Activity, Download, Flame, Gauge, Monitor, RefreshCw, RotateCcw, Trash2, Wrench } from 'lucide-react';
+import { Download, Gauge, Monitor, RefreshCw, RotateCcw, Trash2, Wrench } from 'lucide-react';
 import {
   AppSettings,
   AppUpdateInfo,
@@ -12,14 +12,8 @@ import {
   OptimizationComparisonState,
   OverlayConfig,
   OverlayMetrics,
-  SensorHistoryPoint,
-  SensorSnapshot,
-  SensorStatEntry,
-  StabilityTestConfig,
-  StabilityTestStatus,
   SystemInfo,
   TaskProgressEvent,
-  ThrottlingEvent,
   UpgradableApp,
   WindowsUpdateStatus
 } from './types/ipc';
@@ -32,12 +26,8 @@ import { UpdaterView, classifyUpgradableApp, formatEstimatedSize } from './compo
 import { InstallerView } from './components/InstallerView';
 import { DriversView } from './components/DriversView';
 import { OverlayView } from './components/OverlayView';
-import { MonitoringView } from './components/MonitoringView';
-import { StabilityTestView } from './components/StabilityTestView';
 import { UninstallerView } from './components/UninstallerView';
 import { SettingsView } from './components/SettingsView';
-
-const SENSOR_HISTORY_LIMIT = 3600;
 
 function toggleId(id: string, setter: React.Dispatch<React.SetStateAction<string[]>>) {
   setter((prev) => (prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]));
@@ -67,14 +57,6 @@ export default function App() {
 
   const [isExecuting, setIsExecuting] = useState(false);
   const [currentProgress, setCurrentProgress] = useState<TaskProgressEvent | null>(null);
-
-  // Persistent OCCT Monitoring & Stability Test state
-  const [sensorSnapshot, setSensorSnapshot] = useState<SensorSnapshot | null>(null);
-  const [sensorStats, setSensorStats] = useState<Record<string, SensorStatEntry>>({});
-  const sensorHistoryRef = useRef<Record<string, SensorHistoryPoint[]>>({});
-  const [sensorTickVersion, setSensorTickVersion] = useState(0);
-  const [throttlingEvents, setThrottlingEvents] = useState<ThrottlingEvent[]>([]);
-  const [stabilityStatus, setStabilityStatus] = useState<StabilityTestStatus | null>(null);
   const [consoleLogs, setConsoleLogs] = useState<string[]>([]);
   const [rebootCountdown, setRebootCountdown] = useState<number | null>(null);
   const [comparison, setComparison] = useState<OptimizationComparisonState | null>(null);
@@ -281,80 +263,11 @@ export default function App() {
       }
     });
 
-    window.mwApi
-      .getSensorSnapshot()
-      .then((snap) => {
-        if (snap) setSensorSnapshot(snap);
-      })
-      .catch(() => undefined);
-
-    window.mwApi
-      .getThrottlingEvents()
-      .then((events) => {
-        if (Array.isArray(events) && events.length > 0) {
-          setThrottlingEvents((prev) => {
-            const deduped = new Map<string, ThrottlingEvent>();
-            for (const ev of events) {
-              deduped.set(`${ev.ts}-${ev.kind}-${ev.deviceName}-${ev.sensorId ?? ''}`, ev);
-            }
-            for (const ev of prev) {
-              deduped.set(`${ev.ts}-${ev.kind}-${ev.deviceName}-${ev.sensorId ?? ''}`, ev);
-            }
-            const sorted = Array.from(deduped.values()).sort((a, b) => a.ts - b.ts);
-            return sorted.length > 1000 ? sorted.slice(sorted.length - 1000) : sorted;
-          });
-        }
-      })
-      .catch(() => undefined);
-
-    window.mwApi
-      .getStabilityStatus()
-      .then((status) => setStabilityStatus(status))
-      .catch(() => undefined);
-
-    const unsubSensorTick = window.mwApi.onSensorTick((payload) => {
-      setSensorSnapshot(payload.snapshot);
-      setSensorStats(payload.stats);
-
-      if (payload.throttlingEvents.length > 0) {
-        setThrottlingEvents((prev) => {
-          const next = [...prev, ...payload.throttlingEvents];
-          return next.length > 1000 ? next.slice(next.length - 1000) : next;
-        });
-      }
-
-      const historyStore = sensorHistoryRef.current;
-      const ts = payload.snapshot.ts;
-      for (const reading of payload.snapshot.sensors) {
-        if (!Number.isFinite(reading.value)) continue;
-        let points = historyStore[reading.id];
-        if (!points) {
-          points = [];
-          historyStore[reading.id] = points;
-        }
-        points.push({ ts, value: reading.value });
-        if (points.length > SENSOR_HISTORY_LIMIT) {
-          points.shift();
-        }
-      }
-      setSensorTickVersion((v) => v + 1);
-    });
-
-    const unsubStabilityTick = window.mwApi.onStabilityTick((progress) => {
-      setStabilityStatus((prev) => ({
-        running: progress.running,
-        config: prev?.config ?? { mode: progress.mode, durationSec: progress.durationSec },
-        progress,
-      }));
-    });
-
     return () => {
       unsubOverlayCfg();
       unsubOverlayMetrics();
       unsubAutoStart();
       unsubUpdate();
-      unsubSensorTick();
-      unsubStabilityTick();
     };
   }, []);
 
@@ -588,18 +501,6 @@ export default function App() {
       icon: <Gauge className="w-5 h-5" />,
       alertDot: Boolean(overlayConfig?.enabled),
       dotColor: 'bg-emerald-400'
-    },
-    {
-      key: 'monitoring',
-      label: 'Monitoramento',
-      icon: <Activity className="w-5 h-5" />
-    },
-    {
-      key: 'stability',
-      label: 'Teste de Estabilidade',
-      icon: <Flame className="w-5 h-5" />,
-      alertDot: Boolean(stabilityStatus?.running),
-      dotColor: 'bg-cyan-400'
     }
   ];
 
@@ -641,9 +542,7 @@ export default function App() {
             activeTab === 'dashboard' ||
             activeTab === 'overlay' ||
             activeTab === 'updater' ||
-            activeTab === 'uninstaller' ||
-            activeTab === 'monitoring' ||
-            activeTab === 'stability'
+            activeTab === 'uninstaller'
               ? 'overflow-hidden py-4'
               : 'overflow-y-auto py-6'
           }`}
@@ -654,9 +553,7 @@ export default function App() {
               activeTab === 'overlay' ||
               activeTab === 'updater' ||
               activeTab === 'installer' ||
-              activeTab === 'uninstaller' ||
-              activeTab === 'monitoring' ||
-              activeTab === 'stability'
+              activeTab === 'uninstaller'
                 ? 'h-full'
                 : ''
             }`}
@@ -765,41 +662,6 @@ export default function App() {
                 }}
                 onResetStats={() => {
                   window.mwApi.resetOverlayStats().catch(() => undefined);
-                }}
-              />
-            )}
-
-            {activeTab === 'monitoring' && (
-              <MonitoringView
-                snapshot={sensorSnapshot}
-                stats={sensorStats}
-                historyMap={sensorHistoryRef.current}
-                historyVersion={sensorTickVersion}
-                throttlingEvents={throttlingEvents}
-                onResetStats={async () => {
-                  await window.mwApi.resetSensorStats();
-                  setSensorStats({});
-                  setThrottlingEvents([]);
-                }}
-              />
-            )}
-
-            {activeTab === 'stability' && (
-              <StabilityTestView
-                snapshot={sensorSnapshot}
-                stats={sensorStats}
-                historyMap={sensorHistoryRef.current}
-                historyVersion={sensorTickVersion}
-                throttlingEvents={throttlingEvents}
-                stabilityStatus={stabilityStatus}
-                onStartTest={async (config: StabilityTestConfig) => {
-                  const next = await window.mwApi.startStabilityTest(config);
-                  setStabilityStatus(next);
-                }}
-                onStopTest={async () => {
-                  await window.mwApi.stopStabilityTest();
-                  const next = await window.mwApi.getStabilityStatus();
-                  setStabilityStatus(next);
                 }}
               />
             )}
