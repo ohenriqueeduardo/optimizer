@@ -188,8 +188,16 @@ export function OverlayHud() {
 
   return (
     <div
-      className="w-screen h-screen bg-transparent overflow-hidden flex p-1"
-      style={{ alignItems, justifyContent, backgroundColor: 'transparent' }}
+      className="overflow-hidden flex"
+      style={{
+        width: '100vw',
+        height: '100vh',
+        padding: '8px',
+        boxSizing: 'border-box',
+        alignItems,
+        justifyContent,
+        backgroundColor: 'transparent'
+      }}
     >
       <OverlayHudCard config={config} metrics={metrics} />
     </div>

@@ -71,7 +71,7 @@ export default function App() {
     autoStartEnabled: true,
     autoCheckAppUpdates: true,
     notificationsEnabled: true,
-    appVersion: '2.8.0'
+    appVersion: '3.0.0'
   });
   const [updatePopupDismissed, setUpdatePopupDismissed] = useState(false);
   const [lastRuns, setLastRuns] = useState<DashboardLastRuns>(() => {
@@ -324,12 +324,30 @@ export default function App() {
       trayHandlerRef.current(action);
     });
 
+    const unsubNavigate = window.mwApi.onNavigateTab((tab) => {
+      setActiveTab(tab);
+    });
+
+    const unsubSilentDone = window.mwApi.onSilentActionCompleted(({ action }) => {
+      if (action === 'run-weekly') {
+        recordLastRun('weekly');
+      } else if (action === 'run-deep') {
+        recordLastRun('deep');
+      } else if (action === 'upgrade-all') {
+        recordLastRun('upgrade');
+        handleScanUpgradableApps();
+      }
+      refreshSystemInfo();
+    });
+
     return () => {
       cancelled = true;
       clearTimeout(initTimer);
       unsub();
       unsubDriver();
       unsubTray();
+      unsubNavigate();
+      unsubSilentDone();
     };
   }, []);
 
@@ -372,7 +390,7 @@ export default function App() {
           info.downloaded ? `Pronta para instalar: v${info.latestVersion}` : `Nova versão: v${info.latestVersion}`
         );
       } else {
-        setAppUpdateStatusText(`Atualizado (v${info?.currentVersion || '2.6.0'})`);
+        setAppUpdateStatusText(`Atualizado (v${info?.currentVersion || '3.0.0'})`);
         setTimeout(() => setAppUpdateStatusText(null), 4000);
       }
     } catch {

@@ -1,6 +1,6 @@
 {
   "name": "mw-optimizer",
-  "version": "2.8.0",
+  "version": "3.0.0",
   "description": "HQ Tech Control Center - Otimizador Windows 11, Gerenciador de Apps, Windows Update & Drivers",
   "author": "Henrique - MW Informática",
   "private": true,
@@ -11,7 +11,7 @@
     "build": "node scripts/build-electron.mjs",
     "dist": "node scripts/build-electron.mjs --package",
     "start": "electron .",
-    "test": "node --experimental-strip-types --test tests/driverRules.test.mjs tests/wingetParser.test.mjs tests/overlayUtils.test.mjs",
+    "test": "node --experimental-strip-types --test tests/driverRules.test.mjs tests/wingetParser.test.mjs tests/overlayUtils.test.mjs tests/trayUtils.test.mjs",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

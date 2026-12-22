@@ -1,14 +1,14 @@
 # HQ Tech Control Center
 
-> **Suíte completa de otimização, manutenção, gerenciamento de aplicativos e diagnóstico de drivers para Windows 11.**
+> **Suíte completa de otimização, manutenção, gerenciamento de aplicativos e atualização oficial de drivers para Windows 11.**
 
-Desenvolvido por **Henrique Eduardo (HQ Tech)** — Versão atual: **v2.8.0**
+Desenvolvido por **Henrique Eduardo (HQ Tech)** — Versão atual: **v3.0.0**
 
 ---
 
 ## Visão Geral
 
-O **HQ Tech Control Center** é um aplicativo desktop desenvolvido com **Electron**, **React**, **TypeScript** e **Vite**, projetado para centralizar a manutenção, performance e atualização de PCs com Windows 11 em uma interface moderna e responsiva.
+O **HQ Tech Control Center** é um aplicativo desktop desenvolvido com **Electron**, **React**, **TypeScript** e **Vite**, projetado para centralizar a manutenção, performance, monitoramento ao vivo e atualização oficial de PCs com Windows 11 em uma interface moderna, rápida e responsiva — com suporte a **ações silenciosas em segundo plano** direto pela bandeja do sistema (System Tray).
 
 ---
 
@@ -16,22 +16,23 @@ O **HQ Tech Control Center** é um aplicativo desktop desenvolvido com **Electro
 
 ### 1. Dashboard & Sensores em Tempo Real
 
-- Monitoramento ao vivo de **CPU**, **GPU**, **Memória RAM** e **Armazenamento (Disco C:)**.
-- Acesso direto às ações principais de manutenção, atualização de programas e verificação de drivers.
+- Monitoramento ao vivo de **CPU**, **GPU**, **Memória RAM** e **Armazenamento (Disco C:)** com leitura instantânea via `statfs`.
+- Layout assimétrico com cartões de ação rápida (*Manutenção Semanal*, *Otimização Profunda* e *Atualizador de Apps*) e painel **Windows Update** integrado (com cache em memória e histórico recente).
 
 ### 2. Otimizações do Sistema (com Comparativo Pós-Reinicialização)
 
-- **Manutenção Semanal (8 rotinas fixas):** limpeza de arquivos temporários, cache do Windows Update, otimização de memória RAM, flush de DNS, TRIM de SSD/NVMe, reset de cache da Microsoft Store, logs de eventos e cache temporário de navegadores.
+- **Manutenção Semanal (8 rotinas fixas):** limpeza de arquivos temporários, cache do Windows Update, otimização de memória RAM (Working Set), flush de DNS, TRIM de SSD/NVMe, reset de cache da Microsoft Store, logs de eventos e cache temporário de navegadores.
 - **Otimização Profunda / Longo Prazo:** ponto de restauração prévio, ajustes de kernel/RAM, desativação segura de serviços pesados e telemetria (mantendo serviços Xbox & Gaming ativos) e aplicação de 24 políticas de privacidade e desempenho (GPEdit).
-- **Comparativo Antes vs Depois:** antes de iniciar qualquer otimização, o sistema salva um snapshot (`RAM livre`, `% de uso`, `Disco livre`, `Processos ativos`, `Serviços em execução`). Após a reinicialização obrigatória do PC, ao abrir o app novamente, um modal exibe exatamente o ganho obtido.
+- **Comparativo Antes vs Depois:** antes de iniciar qualquer otimização pelo painel, o sistema salva um snapshot (`RAM livre`, `% de uso`, `Disco livre`, `Processos ativos`, `Serviços em execução`). Após a reinicialização do PC, ao abrir o app novamente, um modal exibe o ganho obtido.
 
 ### 3. Atualizador Universal de Aplicativos
 
-- Varredura de atualizações via **Winget** (sem loop de pacotes `Unknown`) e integração automática com a **Microsoft Store** (abre em *Downloads e Atualizações* e dispara a verificação via CIM `UpdateScanMethod`).
+- Varredura de atualizações via **Winget** (parser aprimorado sem loop de pacotes `Unknown` e suporte a colunas deslocadas) com **ícones em alta resolução** extraídos automaticamente do sistema.
+- Integração com a **Microsoft Store** no modo interativo e atualização silenciosa via Winget em segundo plano no modo Tray / Jump List.
 
-### 4. Instalador de Programas (188 Aplicativos)
+### 4. Instalador de Programas (183 Aplicativos)
 
-- Catálogo completo organizado por categorias em um índice único geral com filtro suspenso no canto direito:
+- Catálogo completo organizado por categorias com filtro suspenso no canto direito:
   - **Navegadores & Comunicação** (Chrome, Brave, Opera, Opera GX, Firefox, Edge, Vivaldi, Discord, Telegram, Zoom, Teams, WhatsApp, Slack, Thunderbird, etc.)
   - **Desenvolvimento** (Git, GitHub Desktop, VS Code, Antigravity IDE, Cursor, Node.js, Python 3, Docker Desktop, MySQL, MinGW, Java, Notepad++, Sublime Text 4, PuTTY, WinSCP, Arduino IDE 2, etc.)
   - **Runtimes (.NET / Java / VC++)** (.NET Framework 4.8.1, .NET Desktop & ASP.NET Core 8/9/10, WebView2, Temurin, Amazon Corretto, Visual C++ Redistributables 2005–2022+)
@@ -44,44 +45,42 @@ O **HQ Tech Control Center** é um aplicativo desktop desenvolvido com **Electro
 
 ### 5. Desinstalador Completo de Aplicativos
 
-- Listagem dos aplicativos instalados no sistema com filtro de busca e seleção múltipla.
-- Desinstalação assistida com opção de **limpeza automática de resquícios** (pastas residuais e dados remanescentes).
+- Listagem unificada de aplicativos **Win32** e **Microsoft Store** com ícones em alta resolução, tamanho estimado, filtro de busca e seleção múltipla.
+- Desinstalação assistida com opção de **limpeza profunda de resquícios** (pastas residuais, entradas de registro e rastros).
 
-### 6. Windows Update & Drivers da Máquina
+### 6. Atualizador Oficial de Drivers WHQL & Portais
 
-- Exibe atualizações pendentes do **Windows Update** (com código KB, tamanho e categoria) com **cache em memória** (busca na inicialização e sob demanda pelo botão, sem re-executar ao trocar de aba).
-- Detecta automaticamente o hardware instalado (**NVIDIA**, **AMD**, **Intel** e fabricantes de placa-mãe/notebook como **GIGABYTE**, **ASUS**, **MSI**, **ASRock**, **Dell**, **Lenovo**, **HP**, **Acer**, **VAIO**, **Samsung**).
-- Identifica se o app oficial (**NVIDIA App**, **AMD Software: Adrenalin Edition**, **Intel Driver & Support Assistant**) já está instalado para abertura direta, ou oferece download/instalação.
+- Varredura de drivers via **Windows Update Agent (WUA)** com classificação inteligente que filtra adaptadores virtuais, monitores genéricos e placeholders ACPI/System.
+- Fluxo oficial e seguro: criação automática de **Ponto de Restauração**, **backup automático do driver atual**, instalação oficial **WHQL** e **rollback com 1 clique** direto pela interface.
+- Detecção automática do hardware instalado (**NVIDIA**, **AMD**, **Intel** e fabricantes de placa-mãe/notebook como **GIGABYTE**, **ASUS**, **MSI**, **ASRock**, **Dell**, **Lenovo**, **HP**, **Acer**, **VAIO**, **Samsung**), identificando se a suíte oficial já está instalada ou abrindo o portal oficial.
 
 ### 7. Overlay Gamer HUD de Performance
 
-- Overlay flutuante em tempo real para jogos e benchmarks com métricas de **FPS (via PresentMon ETW)**, **estatísticas de FPS (1% Low / média)**, **GPU**, **VRAM**, **CPU** e **RAM**.
-- Personalização de posição na tela, layout (vertical/horizontal), opacidade, escala e atalhos globais (`Ctrl+Shift+O` para alternar e atalho de reset de estatísticas).
+- Overlay flutuante em tempo real para jogos e benchmarks com métricas de **FPS real (via PresentMon v2 ETW)**, estatísticas de sessão (**Mín / Méd / Máx**), **GPU**, **VRAM**, **CPU**, **RAM** e nome do processo em foco.
+- Personalização de posição na tela (8 âncoras), opacidade, escala ajustável e atalhos globais (`Ctrl+Shift+O` para alternar e `Ctrl+Shift+R` para zerar estatísticas).
 
-### 8. Stress Test de Hardware
+### 8. HUD Interativo na Bandeja (System Tray) & Ações Silenciosas
 
-- Testes de estresse e desempenho para **Memória RAM** e velocidade de **Disco** (leitura/gravação), com telemetria ao vivo durante a execução.
+- Clique simples ou direito no ícone da bandeja abre um **HUD flutuante em tema escuro** com gauges circulares ao vivo de **CPU**, **GPU**, **RAM** e **Disco C:** (polling apenas enquanto o HUD está visível, com consumo zero quando fechado).
+- Toggles rápidos para **Overlay Gamer** (`Ctrl+Shift+O`) e **Iniciar com o Windows**.
+- **Ações silenciosas em 2º plano** (*Limpar RAM & Cache*, *Otimização Semanal*, *Atualizar Apps* e *Checar Updates*): executam sem abrir a janela principal e sem forçar reinicialização ou Microsoft Store, enviando **notificação do Windows** com o resumo real do que aconteceu (RAM/Disco liberados, etapas aplicadas, apps atualizados ou pendências encontradas).
+- **Jump List silenciosa na barra de tarefas** e manutenções agendadas (7 dias / 90 dias) também executadas silenciosamente em segundo plano.
 
-### 9. Configurações do Sistema
+### 9. Configurações do Sistema & Auto-Atualização
 
-- Página dedicada acessível no rodapé da barra lateral para gerenciar **Iniciar com o Windows**, **Privilégios de Administrador**, **Atualizações Automáticas ao abrir**, **Notificações na Área de Trabalho** e acesso à **Pasta de Dados & Logs**.
-
-### 10. Automação, Tray & Auto-Atualização
-
-- **Inicialização com o Windows:** registro via **Agendador de Tarefas** (`ONLOGON` com `/RL HIGHEST`), iniciando minimizado na bandeja do sistema sem bloqueio de UAC.
-- **Execução como Administrador:** configurado com manifesto `requireAdministrator` e elevação automática no build instalado.
-- **System Tray:** ao fechar a janela (`X`), o aplicativo permanece minimizado na bandeja do sistema com menu rápido de botão direito (*Abrir*, *Alternar Overlay Gamer*, *Iniciar com o Windows*, *Atualizar Tudo*, *Otimização Semanal*, *Verificar Atualizações*, *Sair*).
-- **Notificações & Agendamento:** notifica sobre atualizações disponíveis e lembra/executa manutenções após **7 dias** (semanal) e **90 dias** (profunda).
-- **Auto-Atualização:** verifica novas versões diretamente nas Releases oficiais deste repositório no GitHub, baixa o novo instalador automaticamente em segundo plano ao abrir e exibe o pop-up para **Reiniciar e Atualizar**.
+- Página dedicada no rodapé da barra lateral para gerenciar **Iniciar com o Windows** (Agendador de Tarefas `ONLOGON` elevado `/RL HIGHEST`), **Privilégios de Administrador**, **Atualizações Automáticas ao abrir**, **Notificações na Área de Trabalho** e acesso à **Pasta de Dados & Logs**.
+- Verifica novas versões diretamente nas Releases oficiais deste repositório no GitHub, baixa o instalador automaticamente em segundo plano e exibe o pop-up para **Reiniciar e Atualizar**.
 
 ---
 
-## Novidades da Versão v2.8.0
+## Novidades da Versão v3.0.0
 
-- **Nova Aba de Configurações:** centraliza em um único lugar no rodapé da barra lateral o controle de **Iniciar com o Windows**, **Privilégios de Administrador**, **Atualizações Automáticas**, **Notificações na Área de Trabalho** e **Pasta de Logs/Dados**, com switches animados estilo Apple.
-- **Inicialização Automática com o Windows:** o aplicativo se registra automaticamente no **Agendador de Tarefas do Windows** (`ONLOGON` com privilégio elevado `/RL HIGHEST`), iniciando junto com o sistema em segundo plano na bandeja do sistema (System Tray) sem bloqueio de UAC, e limpando o registro na desinstalação.
-- **Auto-Atualização com Download Automático ao Abrir:** ao iniciar o aplicativo, caso exista uma nova release no GitHub, o instalador `.exe` é baixado automaticamente em segundo plano e um pop-up é exibido para **Reiniciar e Atualizar** imediatamente.
-- **Padrões Ativos:** atualização automática, notificações na área de trabalho e execução elevada no build instalado habilitados por padrão.
+- **HUD Interativo da Bandeja & Ações Silenciosas:** novo popover flutuante na bandeja do sistema com telemetria ao vivo de CPU, GPU, RAM e Disco C:, toggles rápidos e execução silenciosa em 2º plano com notificações detalhadas. A Jump List da barra de tarefas e as manutenções agendadas agora também operam de forma silenciosa sem abrir o app.
+- **Atualizador Oficial de Drivers WHQL com Backup e Rollback:** varredura inteligente via Windows Update Agent com filtragem de dispositivos irrelevantes, criação automática de Ponto de Restauração, backup automático dos drivers atuais, instalação oficial WHQL e reversão (rollback) com 1 clique.
+- **Dashboard, Console & Experiência Visual Redesenhados:** nova grade assimétrica na Home com sensores de disco em tempo real (`statfs`), histórico recente do Windows Update, drawer de console redesenhado e ícones em alta resolução no Atualizador e no Desinstalador.
+- **Correções no Overlay Gamer HUD:** corrigido o recorte da parte inferior do HUD em escalas acima de `1.0x` e aprimorada a resolução do `PresentMon.exe` em builds empacotados (`app.asar.unpacked`).
+- **Remoção do módulo antigo de Stress Test:** código legado removido para manter o aplicativo leve, focado e estável.
+- **Suíte de Testes Unitários:** adicionados testes automatizados cobrindo regras de drivers, parser do Winget, utilitários do Overlay e posicionamento/notificações do Tray HUD.
 
 ---
 
@@ -90,7 +89,7 @@ O **HQ Tech Control Center** é um aplicativo desktop desenvolvido com **Electro
 ### Pré-requisitos
 
 - **Windows 11** (ou Windows 10 64-bit)
-- **Node.js** (v18+ recomendado)
+- **Node.js** (v18+ recomendado; v22+ para `npm test` com `--experimental-strip-types`)
 - **Winget** (Gerenciador de Pacotes do Windows)
 
 ### Passos
@@ -102,7 +101,11 @@ npm install
 # 2. Iniciar em modo de desenvolvimento
 npm run dev
 
-# 3. Gerar o instalador Windows (.exe) na pasta release/
+# 3. Verificar tipagem e executar testes unitários
+npm run typecheck
+npm test
+
+# 4. Gerar o instalador Windows (.exe) na pasta release/
 npm run dist
 ```
 

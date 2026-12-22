@@ -216,13 +216,36 @@ function classifyGpuVendor(name: string): 'NVIDIA' | 'AMD' | 'Intel' | 'Other' {
   return 'Other';
 }
 
-function getLiveRamStats(): { totalRamGB: number; freeRamGB: number; usedRamPercent: number } {
+export function getLiveRamStats(): { totalRamGB: number; freeRamGB: number; usedRamPercent: number } {
   const totalBytes = os.totalmem();
   const freeBytes = os.freemem();
   const totalRamGB = Math.round((totalBytes / 1024 ** 3) * 100) / 100;
   const freeRamGB = Math.round((freeBytes / 1024 ** 3) * 100) / 100;
   const usedRamPercent = totalBytes > 0 ? Math.round(((totalBytes - freeBytes) / totalBytes) * 1000) / 10 : 0;
   return { totalRamGB, freeRamGB, usedRamPercent };
+}
+
+export function getLiveDiskStats(): {
+  diskTotalGB: number;
+  diskFreeGB: number;
+  diskUsedPercent: number;
+} | null {
+  try {
+    const root = process.platform === 'win32' ? 'C:\\' : '/';
+    const stat = fs.statfsSync(root);
+    const totalBytes = stat.blocks * stat.bsize;
+    const freeBytes = stat.bavail * stat.bsize;
+    if (!Number.isFinite(totalBytes) || totalBytes <= 0) return null;
+    const diskTotalGB = Math.round((totalBytes / 1024 ** 3) * 10) / 10;
+    const diskFreeGB = Math.round((freeBytes / 1024 ** 3) * 10) / 10;
+    const diskUsedPercent = Math.max(
+      0,
+      Math.min(100, Math.round(((totalBytes - freeBytes) / totalBytes) * 100))
+    );
+    return { diskTotalGB, diskFreeGB, diskUsedPercent };
+  } catch {
+    return null;
+  }
 }
 
 function getLiveCpuUsage(): number {
@@ -274,7 +297,8 @@ export async function getLiveMetrics(): Promise<LiveMetrics> {
     return {
       cpuUsagePercent,
       gpuUsagePercent: lastGpuUsage,
-      ...ram
+      ...ram,
+      ...(getLiveDiskStats() || {})
     };
   })();
 

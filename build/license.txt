@@ -1,4 +1,4 @@
-﻿TERMO DE ACEITE E POLÍTICA DE USO — HQ TECH CONTROL CENTER
+TERMO DE ACEITE E POLÍTICA DE USO — HQ TECH CONTROL CENTER
 
 © 2026 Henrique Eduardo (HQ Tech). Todos os direitos reservados.
 
@@ -6,8 +6,8 @@ Ao instalar e utilizar o HQ Tech Control Center, você concorda com os seguintes
 
 1. COLETA E PROCESSAMENTO DE DADOS TÉCNICOS DO SISTEMA
 Para que o aplicativo execute corretamente suas funções de diagnóstico, otimização, atualização de programas e drivers, você autoriza o HQ Tech Control Center a ler e processar localmente na sua máquina as seguintes informações essenciais:
-- Especificações de hardware (CPU, GPU, memória RAM, placa-mãe, modelo do equipamento e armazenamento em disco).
-- Lista de drivers instalados, versões e dispositivos do sistema.
+- Especificações e telemetria local de hardware (CPU, GPU, memória RAM, placa-mãe, modelo do equipamento e uso/espaço em disco).
+- Lista de drivers instalados, versões, dispositivos do sistema e backups locais de drivers para reversão (rollback) segura.
 - Status de atualizações do Windows Update e pacotes/aplicativos instalados (via Winget e Microsoft Store).
 - Contagem de processos ativos e serviços em execução para o comparativo Antes vs Depois pós-reinicialização.
 - Logs técnicos de otimização e datas da última manutenção semanal/profunda armazenados localmente na pasta de dados do usuário.
@@ -15,8 +15,9 @@ Para que o aplicativo execute corretamente suas funções de diagnóstico, otimi
 Observação: Todos esses dados são processados localmente para o funcionamento do software e não são vendidos ou compartilhados com terceiros.
 
 2. PRIVILÉGIOS DE ADMINISTRADOR E REINICIALIZAÇÃO
-- O aplicativo requer privilégios de Administrador para aplicar otimizações de registro, limpeza de caches do sistema, ajustes de serviços e instalações via Winget.
-- As rotinas de Manutenção Semanal e Otimização Profunda exigem a reinicialização do Windows ao final do processo.
+- O aplicativo requer privilégios de Administrador para aplicar otimizações de registro, limpeza de caches do sistema, ajustes de serviços, atualização oficial de drivers e instalações via Winget.
+- As rotinas de Manutenção Semanal e Otimização Profunda executadas pelo painel principal solicitam a reinicialização do Windows ao final do processo.
+- Ações silenciosas acionadas pelo HUD da bandeja (System Tray) ou pela barra de tarefas são executadas em segundo plano sem forçar a abertura do aplicativo nem a reinicialização, enviando notificação com o resumo ao concluir.
 
 3. PROPRIEDADE INTELECTUAL E PROIBIÇÃO DE PLÁGIO
 - Este software, sua marca (HQ Tech), logotipo e código são propriedade exclusiva de Henrique Eduardo (@ohenriqueeduardo).

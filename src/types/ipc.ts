@@ -81,6 +81,9 @@ export interface LiveMetrics {
   usedRamPercent: number;
   freeRamGB: number;
   totalRamGB: number;
+  diskUsedPercent?: number;
+  diskFreeGB?: number;
+  diskTotalGB?: number;
 }
 
 export type DriverDeviceClass = 'DISPLAY' | 'NET' | 'MEDIA' | 'SYSTEM' | 'SCSIADAPTER' | 'HDC' | 'OTHER';
@@ -323,6 +326,13 @@ export interface InstalledAppItem {
   iconDataUrl?: string;
 }
 
+export type SilentActionId = 'clean-ram' | 'run-weekly' | 'run-deep' | 'upgrade-all' | 'check-updates';
+export type NavigableTab = 'dashboard' | 'updater' | 'overlay' | 'settings';
+
+export interface SilentJobStatus {
+  running: Partial<Record<SilentActionId, { startedAt: number; label: string }>>;
+}
+
 export interface MwApi {
   getSystemInfo: () => Promise<SystemInfo>;
   getLiveMetrics: () => Promise<LiveMetrics>;
@@ -356,6 +366,17 @@ export interface MwApi {
   onTaskProgress: (callback: (event: TaskProgressEvent) => void) => () => void;
   onTrayAction: (
     callback: (action: 'upgrade-all' | 'run-weekly' | 'run-deep' | 'check-updates') => void
+  ) => () => void;
+  runSilentAction: (action: SilentActionId) => Promise<{ started: boolean; alreadyRunning?: boolean }>;
+  getSilentJobStatus: () => Promise<SilentJobStatus>;
+  onSilentJobStatus: (callback: (status: SilentJobStatus) => void) => () => void;
+  onTrayHudVisibility: (callback: (visible: boolean) => void) => () => void;
+  openMainWindow: (tab?: NavigableTab) => Promise<void>;
+  hideTrayHud: () => Promise<void>;
+  quitApp: () => Promise<void>;
+  onNavigateTab: (callback: (tab: NavigableTab) => void) => () => void;
+  onSilentActionCompleted: (
+    callback: (payload: { action: SilentActionId; completedAt: number }) => void
   ) => () => void;
   getOverlayConfig: () => Promise<OverlayConfig>;
   setOverlayConfig: (patch: Partial<OverlayConfig>) => Promise<OverlayConfig>;

@@ -13,6 +13,9 @@ import {
   OverlayConfig,
   OverlayMetrics,
   InstalledAppItem,
+  NavigableTab,
+  SilentActionId,
+  SilentJobStatus,
   MwApi
 } from '../src/types/ipc';
 
@@ -69,6 +72,32 @@ const mwApi: MwApi = {
       callback(action);
     ipcRenderer.on('mw:tray-action', listener);
     return () => ipcRenderer.removeListener('mw:tray-action', listener);
+  },
+  runSilentAction: (action: SilentActionId): Promise<{ started: boolean; alreadyRunning?: boolean }> =>
+    ipcRenderer.invoke('mw:run-silent-action', action),
+  getSilentJobStatus: (): Promise<SilentJobStatus> => ipcRenderer.invoke('mw:get-silent-job-status'),
+  onSilentJobStatus: (callback: (status: SilentJobStatus) => void) => {
+    const listener = (_event: unknown, status: SilentJobStatus) => callback(status);
+    ipcRenderer.on('mw:silent-job-status', listener);
+    return () => ipcRenderer.removeListener('mw:silent-job-status', listener);
+  },
+  onTrayHudVisibility: (callback: (visible: boolean) => void) => {
+    const listener = (_event: unknown, visible: boolean) => callback(visible);
+    ipcRenderer.on('mw:tray-hud-visibility', listener);
+    return () => ipcRenderer.removeListener('mw:tray-hud-visibility', listener);
+  },
+  openMainWindow: (tab?: NavigableTab): Promise<void> => ipcRenderer.invoke('mw:open-main-window', tab),
+  hideTrayHud: (): Promise<void> => ipcRenderer.invoke('mw:hide-tray-hud'),
+  quitApp: (): Promise<void> => ipcRenderer.invoke('mw:quit-app'),
+  onNavigateTab: (callback: (tab: NavigableTab) => void) => {
+    const listener = (_event: unknown, tab: NavigableTab) => callback(tab);
+    ipcRenderer.on('mw:navigate-tab', listener);
+    return () => ipcRenderer.removeListener('mw:navigate-tab', listener);
+  },
+  onSilentActionCompleted: (callback: (payload: { action: SilentActionId; completedAt: number }) => void) => {
+    const listener = (_event: unknown, payload: { action: SilentActionId; completedAt: number }) => callback(payload);
+    ipcRenderer.on('mw:silent-action-completed', listener);
+    return () => ipcRenderer.removeListener('mw:silent-action-completed', listener);
   },
   getOverlayConfig: (): Promise<OverlayConfig> => ipcRenderer.invoke('mw:get-overlay-config'),
   setOverlayConfig: (patch: Partial<OverlayConfig>): Promise<OverlayConfig> =>

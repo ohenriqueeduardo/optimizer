@@ -6,23 +6,37 @@ import { spawn, spawnSync } from 'child_process';
 import {
   AppSettings,
   AppUpdateInfo,
+  NavigableTab,
   OptimizationComparisonState,
   OptimizationSnapshot,
-  OverlayConfig
+  OverlayConfig,
+  SilentActionId,
+  SilentJobStatus
 } from '../src/types/ipc';
+import { DEEP_OPTIMIZATION_TASKS, WEEKLY_OPTIMIZATION_TASKS } from '../src/data/catalog';
 import { runPowerShell, sendProgress } from './ps';
-import { getSystemInfo, getLiveMetrics, checkWindowsUpdate } from './system';
+import { getSystemInfo, getLiveMetrics, getLiveDiskStats, getLiveRamStats, checkWindowsUpdate } from './system';
 import { scanDrivers, installDriverUpdates, rollbackDeviceDriver } from './drivers';
 import { scanUpgradableApps, upgradeApps, installApps } from './winget';
 import { overlayTelemetry, readOverlayConfig, writeOverlayConfig } from './overlay';
 import { scanInstalledApps, uninstallApps } from './uninstaller';
+import {
+  TRAY_HUD_HEIGHT,
+  TRAY_HUD_WIDTH,
+  computeTrayHudBounds,
+  formatSilentActionNotification,
+  parseTrayActionArg
+} from './trayUtils';
 
 let mainWindow: BrowserWindow | null = null;
 let overlayWindow: BrowserWindow | null = null;
+let trayHudWindow: BrowserWindow | null = null;
+let trayHudLastBlurAt = 0;
 let tray: Tray | null = null;
 let isQuitting = false;
 let registeredToggleHotkey: string | null = null;
 let registeredResetHotkey: string | null = null;
+const runningSilentJobs: Partial<Record<SilentActionId, { startedAt: number; label: string }>> = {};
 const isAutoStart = process.argv.includes('--autostart');
 const AUTOSTART_TASK_NAME = 'HQ Tech Control Center';
 
@@ -115,6 +129,9 @@ function setAutoStartEnabled(enabled: boolean): boolean {
   if (mainWindow && !mainWindow.isDestroyed()) {
     mainWindow.webContents.send('mw:auto-start-changed', current);
   }
+  if (trayHudWindow && !trayHudWindow.isDestroyed()) {
+    trayHudWindow.webContents.send('mw:auto-start-changed', current);
+  }
   updateTrayMenu();
   return current;
 }
@@ -128,12 +145,15 @@ function isRunningAsAdmin(): boolean {
   }
 }
 
-function showMainWindow(): void {
-  if (!mainWindow) return;
+function showMainWindow(tab?: NavigableTab): void {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
   if (mainWindow.isMinimized()) mainWindow.restore();
   mainWindow.show();
   mainWindow.maximize();
   mainWindow.focus();
+  if (tab) {
+    mainWindow.webContents.send('mw:navigate-tab', tab);
+  }
 }
 
 function sendTrayAction(action: 'upgrade-all' | 'run-weekly' | 'run-deep' | 'check-updates'): void {
@@ -172,9 +192,9 @@ function updateAppSettings(
   return getAppSettings();
 }
 
-function showAppNotification(title: string, body: string, onClick?: () => void): void {
+function showAppNotification(title: string, body: string, onClick?: () => void, force = false): void {
   if (!Notification.isSupported()) return;
-  if (readSchedulerState().notificationsEnabled === false) return;
+  if (!force && readSchedulerState().notificationsEnabled === false) return;
   const iconPath = resolveAppIcon();
   const notif = new Notification({
     title,
@@ -183,7 +203,6 @@ function showAppNotification(title: string, body: string, onClick?: () => void):
   });
   if (onClick) {
     notif.on('click', () => {
-      showMainWindow();
       onClick();
     });
   } else {
@@ -202,7 +221,7 @@ function resolveAppIcon(): string | undefined {
   return candidates.find((p) => fs.existsSync(p));
 }
 
-function createWindow(): void {
+function createWindow(hideOnStart = isAutoStart): void {
   Menu.setApplicationMenu(null);
 
   mainWindow = new BrowserWindow({
@@ -210,7 +229,7 @@ function createWindow(): void {
     height: 840,
     minWidth: 1024,
     minHeight: 700,
-    show: !isAutoStart,
+    show: !hideOnStart,
     backgroundColor: '#0B0D10',
     icon: resolveAppIcon(),
     title: 'HQ Tech Control Center',
@@ -229,7 +248,7 @@ function createWindow(): void {
   });
 
   mainWindow.removeMenu();
-  if (!isAutoStart) {
+  if (!hideOnStart) {
     mainWindow.maximize();
   }
 
@@ -414,6 +433,9 @@ function applyOverlayConfig(nextConfig: OverlayConfig): OverlayConfig {
   if (overlayWindow && !overlayWindow.isDestroyed()) {
     overlayWindow.webContents.send('mw:overlay-config', saved);
   }
+  if (trayHudWindow && !trayHudWindow.isDestroyed()) {
+    trayHudWindow.webContents.send('mw:overlay-config', saved);
+  }
 
   return saved;
 }
@@ -506,9 +528,17 @@ async function captureOptimizationSnapshot(): Promise<OptimizationSnapshot> {
 async function runOptimizationTasks(
   jobId: string,
   tasks: { id: string; title: string; commands: string[] }[],
-  simulateOnly: boolean
-): Promise<{ success: boolean; logPath: string }> {
-  if (!simulateOnly && (jobId.startsWith('opt-weekly-') || jobId.startsWith('opt-deep-'))) {
+  simulateOnly: boolean,
+  options?: { silent?: boolean }
+): Promise<{ success: boolean; logPath: string; succeededSteps: number; failedSteps: number }> {
+  const isSilent = Boolean(options?.silent);
+  const emitProgress = (event: import('../src/types/ipc').TaskProgressEvent) => {
+    if (!isSilent) {
+      sendProgress(mainWindow, event);
+    }
+  };
+
+  if (!simulateOnly && !isSilent && (jobId.startsWith('opt-weekly-') || jobId.startsWith('opt-deep-'))) {
     const before = await captureOptimizationSnapshot();
     writeComparisonState({
       pending: true,
@@ -520,6 +550,8 @@ async function runOptimizationTasks(
   }
 
   const totalSteps = tasks.length;
+  let succeededSteps = 0;
+  let failedSteps = 0;
   const logLines: string[] = [];
   const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
   const logDir = path.join(app.getPath('userData'), 'logs');
@@ -529,7 +561,7 @@ async function runOptimizationTasks(
     const t = tasks[i];
     const stepIndex = i + 1;
 
-    sendProgress(mainWindow, {
+    emitProgress({
       jobId,
       stepIndex,
       totalSteps,
@@ -542,7 +574,7 @@ async function runOptimizationTasks(
       for (const cmd of t.commands) {
         const simMsg = `  -> [SIMULADO] ${cmd}`;
         logLines.push(simMsg);
-        sendProgress(mainWindow, {
+        emitProgress({
           jobId,
           stepIndex,
           totalSteps,
@@ -551,6 +583,7 @@ async function runOptimizationTasks(
           status: 'running'
         });
       }
+      succeededSteps++;
       await new Promise((r) => setTimeout(r, 120));
       continue;
     }
@@ -559,9 +592,10 @@ async function runOptimizationTasks(
     const batchedScript = `$ErrorActionPreference = 'Continue'\n${t.commands.join('\n')}`;
     try {
       await runPowerShell(batchedScript, 120000);
+      succeededSteps++;
       const okMsg = `  -> [OK] ${t.commands.length} comando(s) aplicados para "${t.title}".`;
       logLines.push(okMsg);
-      sendProgress(mainWindow, {
+      emitProgress({
         jobId,
         stepIndex,
         totalSteps,
@@ -570,9 +604,10 @@ async function runOptimizationTasks(
         status: 'running'
       });
     } catch (err: unknown) {
+      failedSteps++;
       const errMsg = `  -> [AVISO] ${err instanceof Error ? err.message : String(err)}`;
       logLines.push(errMsg);
-      sendProgress(mainWindow, {
+      emitProgress({
         jobId,
         stepIndex,
         totalSteps,
@@ -590,7 +625,7 @@ async function runOptimizationTasks(
     console.error('[Log] Failed to write optimization log:', err);
   }
 
-  sendProgress(mainWindow, {
+  emitProgress({
     jobId,
     stepIndex: totalSteps,
     totalSteps,
@@ -601,63 +636,302 @@ async function runOptimizationTasks(
 
   if (!simulateOnly) {
     const now = Date.now();
-    if (jobId.startsWith('opt-weekly-')) {
+    if (jobId.includes('weekly')) {
       writeSchedulerState({ lastWeeklyRunAt: now });
-    } else if (jobId.startsWith('opt-deep-')) {
+    } else if (jobId.includes('deep')) {
       writeSchedulerState({ lastDeepRunAt: now });
     }
   }
 
-  return { success: true, logPath };
+  return { success: true, logPath, succeededSteps, failedSteps };
+}
+
+const SILENT_ACTION_LABELS: Record<SilentActionId, string> = {
+  'clean-ram': 'Limpando RAM & Cache...',
+  'run-weekly': 'Otimização Semanal...',
+  'run-deep': 'Otimização Profunda...',
+  'upgrade-all': 'Atualizando Apps...',
+  'check-updates': 'Verificando Atualizações...'
+};
+
+function getSilentJobStatus(): SilentJobStatus {
+  return { running: { ...runningSilentJobs } };
+}
+
+function broadcastSilentJobStatus(): void {
+  const status = getSilentJobStatus();
+  if (trayHudWindow && !trayHudWindow.isDestroyed()) {
+    trayHudWindow.webContents.send('mw:silent-job-status', status);
+  }
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send('mw:silent-job-status', status);
+  }
+}
+
+function broadcastSilentActionCompleted(action: SilentActionId): void {
+  const payload = { action, completedAt: Date.now() };
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send('mw:silent-action-completed', payload);
+  }
+  if (trayHudWindow && !trayHudWindow.isDestroyed()) {
+    trayHudWindow.webContents.send('mw:silent-action-completed', payload);
+  }
+}
+
+function runSilentTrayAction(
+  action: SilentActionId,
+  opts?: { fromScheduler?: boolean }
+): { started: boolean; alreadyRunning?: boolean } {
+  if (runningSilentJobs[action]) {
+    return { started: false, alreadyRunning: true };
+  }
+
+  const forceNotify = !opts?.fromScheduler;
+  runningSilentJobs[action] = {
+    startedAt: Date.now(),
+    label: SILENT_ACTION_LABELS[action]
+  };
+  broadcastSilentJobStatus();
+
+  (async () => {
+    try {
+      if (action === 'clean-ram') {
+        const targetIds = new Set(['weekly_ram_workingset', 'weekly_network_dns', 'weekly_temp_recycle']);
+        const tasks = WEEKLY_OPTIMIZATION_TASKS.filter((t) => targetIds.has(t.id)).map((t) => ({
+          id: t.id,
+          title: t.title,
+          commands: t.commands
+        }));
+        const ramBefore = getLiveRamStats();
+        const diskBefore = getLiveDiskStats();
+        const res = await runOptimizationTasks(`silent-ram-${Date.now()}`, tasks, false, { silent: true });
+        const ramAfter = getLiveRamStats();
+        const diskAfter = getLiveDiskStats();
+        const msg = formatSilentActionNotification({
+          action: 'clean-ram',
+          ramBeforeFreeGB: ramBefore.freeRamGB,
+          ramAfterFreeGB: ramAfter.freeRamGB,
+          ramBeforePercent: ramBefore.usedRamPercent,
+          ramAfterPercent: ramAfter.usedRamPercent,
+          diskBeforeFreeGB: diskBefore?.diskFreeGB,
+          diskAfterFreeGB: diskAfter?.diskFreeGB,
+          succeededSteps: res.succeededSteps,
+          failedSteps: res.failedSteps
+        });
+        showAppNotification(msg.title, msg.body, () => showMainWindow('dashboard'), forceNotify);
+        broadcastSilentActionCompleted('clean-ram');
+        return;
+      }
+
+      if (action === 'run-weekly') {
+        const tasks = WEEKLY_OPTIMIZATION_TASKS.map((t) => ({
+          id: t.id,
+          title: t.title,
+          commands: t.commands
+        }));
+        const ramBefore = getLiveRamStats();
+        const diskBefore = getLiveDiskStats();
+        const res = await runOptimizationTasks(`silent-opt-weekly-${Date.now()}`, tasks, false, { silent: true });
+        const ramAfter = getLiveRamStats();
+        const diskAfter = getLiveDiskStats();
+        const msg = formatSilentActionNotification({
+          action: 'run-weekly',
+          totalSteps: tasks.length,
+          succeededSteps: res.succeededSteps,
+          failedSteps: res.failedSteps,
+          ramBeforeFreeGB: ramBefore.freeRamGB,
+          ramAfterFreeGB: ramAfter.freeRamGB,
+          diskBeforeFreeGB: diskBefore?.diskFreeGB,
+          diskAfterFreeGB: diskAfter?.diskFreeGB
+        });
+        showAppNotification(msg.title, msg.body, () => showMainWindow('dashboard'), forceNotify);
+        broadcastSilentActionCompleted('run-weekly');
+        return;
+      }
+
+      if (action === 'run-deep') {
+        const tasks = DEEP_OPTIMIZATION_TASKS.map((t) => ({
+          id: t.id,
+          title: t.title,
+          commands: t.commands
+        }));
+        const res = await runOptimizationTasks(`silent-opt-deep-${Date.now()}`, tasks, false, { silent: true });
+        const msg = formatSilentActionNotification({
+          action: 'run-deep',
+          totalSteps: tasks.length,
+          succeededSteps: res.succeededSteps,
+          failedSteps: res.failedSteps
+        });
+        showAppNotification(msg.title, msg.body, () => showMainWindow('dashboard'), forceNotify);
+        broadcastSilentActionCompleted('run-deep');
+        return;
+      }
+
+      if (action === 'upgrade-all') {
+        const beforeApps = await scanUpgradableApps().catch(() => []);
+        if (beforeApps.length === 0) {
+          const msg = formatSilentActionNotification({
+            action: 'upgrade-all',
+            beforeCount: 0,
+            afterCount: 0,
+            updatedCount: 0
+          });
+          showAppNotification(msg.title, msg.body, () => showMainWindow('updater'), forceNotify);
+          broadcastSilentActionCompleted('upgrade-all');
+          return;
+        }
+        await upgradeApps(null, `silent-upg-${Date.now()}`, { winget: true, msStore: false });
+        const afterApps = await scanUpgradableApps().catch(() => []);
+        const updatedCount = Math.max(0, beforeApps.length - afterApps.length);
+        const msg = formatSilentActionNotification({
+          action: 'upgrade-all',
+          beforeCount: beforeApps.length,
+          afterCount: afterApps.length,
+          updatedCount
+        });
+        showAppNotification(
+          msg.title,
+          msg.body,
+          () => showMainWindow(afterApps.length > 0 ? 'updater' : 'dashboard'),
+          forceNotify
+        );
+        broadcastSilentActionCompleted('upgrade-all');
+        return;
+      }
+
+      if (action === 'check-updates') {
+        const [apps, wu, appUpd] = await Promise.all([
+          scanUpgradableApps().catch(() => []),
+          checkWindowsUpdate(false).catch(() => null),
+          checkForAppUpdate(false, getAppSettings().autoCheckAppUpdates).catch(() => null)
+        ]);
+        const wuCount = wu?.pendingCount || 0;
+        const driverCount = wu?.driverUpdatesCount || 0;
+        const appUpdateVersion = appUpd?.available ? appUpd.latestVersion : undefined;
+        const hasAny = wuCount > 0 || apps.length > 0 || driverCount > 0 || Boolean(appUpdateVersion);
+        const msg = formatSilentActionNotification({
+          action: 'check-updates',
+          wuCount,
+          appsCount: apps.length,
+          driverCount,
+          appUpdateVersion
+        });
+        showAppNotification(
+          msg.title,
+          msg.body,
+          () => showMainWindow(hasAny ? 'updater' : 'dashboard'),
+          forceNotify
+        );
+        broadcastSilentActionCompleted('check-updates');
+      }
+    } catch (err) {
+      const detail = err instanceof Error ? err.message : String(err);
+      showAppNotification(
+        'Erro na Ação em 2º Plano • HQ Tech',
+        `Não foi possível concluir "${SILENT_ACTION_LABELS[action]}": ${detail}`,
+        () => showMainWindow('dashboard'),
+        forceNotify
+      );
+    } finally {
+      delete runningSilentJobs[action];
+      broadcastSilentJobStatus();
+    }
+  })();
+
+  return { started: true };
+}
+
+function createTrayHudWindow(): BrowserWindow {
+  if (trayHudWindow && !trayHudWindow.isDestroyed()) {
+    return trayHudWindow;
+  }
+
+  trayHudWindow = new BrowserWindow({
+    width: TRAY_HUD_WIDTH,
+    height: TRAY_HUD_HEIGHT,
+    transparent: true,
+    frame: false,
+    resizable: false,
+    movable: false,
+    minimizable: false,
+    maximizable: false,
+    skipTaskbar: true,
+    alwaysOnTop: true,
+    hasShadow: false,
+    show: false,
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.cjs'),
+      contextIsolation: true,
+      nodeIntegration: false
+    }
+  });
+
+  trayHudWindow.setAlwaysOnTop(true, 'pop-up-menu');
+
+  trayHudWindow.on('blur', () => {
+    trayHudLastBlurAt = Date.now();
+    hideTrayHudWindow();
+  });
+
+  trayHudWindow.on('closed', () => {
+    trayHudWindow = null;
+  });
+
+  const devUrl = process.env.VITE_DEV_SERVER_URL;
+  if (devUrl) {
+    const separator = devUrl.includes('?') ? '&' : '?';
+    trayHudWindow.loadURL(`${devUrl}${separator}tray=1`);
+  } else {
+    trayHudWindow.loadFile(path.join(__dirname, '../dist/index.html'), { search: 'tray=1' });
+  }
+
+  return trayHudWindow;
+}
+
+function hideTrayHudWindow(): void {
+  if (trayHudWindow && !trayHudWindow.isDestroyed() && trayHudWindow.isVisible()) {
+    trayHudWindow.hide();
+    trayHudWindow.webContents.send('mw:tray-hud-visibility', false);
+  }
+}
+
+function showTrayHudWindow(): void {
+  const win = createTrayHudWindow();
+  const trayBounds = tray ? tray.getBounds() : { x: 0, y: 0, width: 0, height: 0 };
+  const anchorPoint =
+    trayBounds.width > 0 || trayBounds.height > 0
+      ? { x: trayBounds.x + Math.round(trayBounds.width / 2), y: trayBounds.y + Math.round(trayBounds.height / 2) }
+      : screen.getCursorScreenPoint();
+  const display = screen.getDisplayNearestPoint(anchorPoint) || screen.getPrimaryDisplay();
+  const bounds = computeTrayHudBounds(trayBounds, display.workArea);
+
+  win.setResizable(true);
+  win.setBounds(bounds);
+  win.setResizable(false);
+  win.show();
+  win.focus();
+
+  win.webContents.send('mw:tray-hud-visibility', true);
+  win.webContents.send('mw:overlay-config', readOverlayConfig());
+  win.webContents.send('mw:auto-start-changed', getAutoStartStatus());
+  win.webContents.send('mw:silent-job-status', getSilentJobStatus());
+}
+
+function toggleTrayHudWindow(): void {
+  if (trayHudWindow && !trayHudWindow.isDestroyed() && trayHudWindow.isVisible()) {
+    hideTrayHudWindow();
+    return;
+  }
+  if (Date.now() - trayHudLastBlurAt < 250) {
+    return;
+  }
+  showTrayHudWindow();
 }
 
 function updateTrayMenu(): void {
-  if (!tray) return;
-
-  const menu = Menu.buildFromTemplate([
-    {
-      label: 'Abrir HQ Tech Control Center',
-      click: () => showMainWindow()
-    },
-    {
-      label: 'Alternar Overlay Gamer (Ctrl+Shift+O)',
-      click: () => {
-        const current = readOverlayConfig();
-        applyOverlayConfig({ ...current, enabled: !current.enabled });
-      }
-    },
-    {
-      label: 'Iniciar com o Windows',
-      type: 'checkbox',
-      checked: getAutoStartStatus(),
-      click: (menuItem) => {
-        setAutoStartEnabled(menuItem.checked);
-      }
-    },
-    { type: 'separator' },
-    {
-      label: 'Atualizar Tudo (Apps + Store)',
-      click: () => sendTrayAction('upgrade-all')
-    },
-    {
-      label: 'Otimização Semanal',
-      click: () => sendTrayAction('run-weekly')
-    },
-    {
-      label: 'Verificar Atualizações',
-      click: () => sendTrayAction('check-updates')
-    },
-    { type: 'separator' },
-    {
-      label: 'Sair',
-      click: () => {
-        isQuitting = true;
-        app.quit();
-      }
-    }
-  ]);
-
-  tray.setContextMenu(menu);
+  if (trayHudWindow && !trayHudWindow.isDestroyed()) {
+    trayHudWindow.webContents.send('mw:auto-start-changed', getAutoStartStatus());
+  }
 }
 
 function createTray(): void {
@@ -667,9 +941,13 @@ function createTray(): void {
   tray = new Tray(icon);
   tray.setToolTip('HQ Tech Control Center');
 
-  updateTrayMenu();
-  tray.on('click', () => showMainWindow());
-  tray.on('double-click', () => showMainWindow());
+  createTrayHudWindow();
+  tray.on('click', () => toggleTrayHudWindow());
+  tray.on('right-click', () => toggleTrayHudWindow());
+  tray.on('double-click', () => {
+    hideTrayHudWindow();
+    showMainWindow();
+  });
 }
 
 async function runScheduledMaintenanceChecks(): Promise<void> {
@@ -695,7 +973,7 @@ async function runScheduledMaintenanceChecks(): Promise<void> {
       showAppNotification(
         'Atualizações Disponíveis • HQ Tech',
         `Detectado: ${parts.join(' e ')}. Clique para abrir e atualizar.`,
-        () => sendTrayAction('check-updates')
+        () => showMainWindow('updater')
       );
       writeSchedulerState({ lastUpdateNotifiedAt: now });
     }
@@ -717,10 +995,10 @@ async function runScheduledMaintenanceChecks(): Promise<void> {
     writeSchedulerState({ lastDeepNotifiedAt: now });
     showAppNotification(
       'Otimização Profunda (3 Meses) • HQ Tech',
-      'Já se passaram 3 meses desde a última otimização pesada. Iniciando verificação.',
-      () => sendTrayAction('run-deep')
+      'Já se passaram 3 meses desde a última otimização pesada. Executando silenciosamente em 2º plano.',
+      () => showMainWindow('dashboard')
     );
-    sendTrayAction('run-deep');
+    runSilentTrayAction('run-deep', { fromScheduler: true });
     return;
   }
 
@@ -732,10 +1010,10 @@ async function runScheduledMaintenanceChecks(): Promise<void> {
     writeSchedulerState({ lastWeeklyNotifiedAt: now });
     showAppNotification(
       'Otimização Semanal • HQ Tech',
-      'Já se passaram 7 dias desde a última manutenção semanal. Iniciando otimização.',
-      () => sendTrayAction('run-weekly')
+      'Já se passaram 7 dias desde a última manutenção semanal. Executando silenciosamente em 2º plano.',
+      () => showMainWindow('dashboard')
     );
-    sendTrayAction('run-weekly');
+    runSilentTrayAction('run-weekly', { fromScheduler: true });
   }
 }
 
@@ -744,12 +1022,12 @@ if (!gotSingleInstanceLock) {
   app.quit();
 } else {
   app.on('second-instance', (_event, argv) => {
-    showMainWindow();
-    if (argv.includes('--tray-action=upgrade-all')) {
-      sendTrayAction('upgrade-all');
-    } else if (argv.includes('--tray-action=run-weekly')) {
-      sendTrayAction('run-weekly');
+    const silentAction = parseTrayActionArg(argv);
+    if (silentAction) {
+      runSilentTrayAction(silentAction);
+      return;
     }
+    showMainWindow();
   });
 }
 
@@ -1063,6 +1341,21 @@ app.whenReady().then(async () => {
   ipcMain.handle('mw:open-logs-dir', async () => {
     await shell.openPath(app.getPath('userData'));
   });
+  ipcMain.handle('mw:run-silent-action', (_event, action: SilentActionId) =>
+    runSilentTrayAction(action)
+  );
+  ipcMain.handle('mw:get-silent-job-status', () => getSilentJobStatus());
+  ipcMain.handle('mw:open-main-window', (_event, tab?: NavigableTab) => {
+    hideTrayHudWindow();
+    showMainWindow(tab);
+  });
+  ipcMain.handle('mw:hide-tray-hud', () => {
+    hideTrayHudWindow();
+  });
+  ipcMain.handle('mw:quit-app', () => {
+    isQuitting = true;
+    app.quit();
+  });
 
   overlayTelemetry.subscribe((metrics) => {
     if (overlayWindow && !overlayWindow.isDestroyed()) {
@@ -1073,31 +1366,53 @@ app.whenReady().then(async () => {
     }
   });
 
+  const startupTrayAction = parseTrayActionArg(process.argv);
+
   if (process.platform === 'win32') {
     const iconPath = resolveAppIcon() || process.execPath;
     app.setUserTasks([
       {
         program: process.execPath,
+        arguments: '--tray-action=clean-ram',
+        iconPath,
+        iconIndex: 0,
+        title: 'Limpar RAM & Cache',
+        description: 'Libera RAM, limpa temporários e cache DNS em 2º plano'
+      },
+      {
+        program: process.execPath,
         arguments: '--tray-action=upgrade-all',
         iconPath,
         iconIndex: 0,
-        title: 'Atualizar Tudo (Apps + Store)',
-        description: 'Atualiza todos os aplicativos via Winget e Microsoft Store'
+        title: 'Atualizar Apps (Silencioso)',
+        description: 'Atualiza todos os aplicativos via Winget em 2º plano'
       },
       {
         program: process.execPath,
         arguments: '--tray-action=run-weekly',
         iconPath,
         iconIndex: 0,
-        title: 'Otimização Semanal',
-        description: 'Executa a manutenção semanal e reinicia o PC'
+        title: 'Otimização Semanal (Silencioso)',
+        description: 'Executa a manutenção semanal em 2º plano e notifica'
+      },
+      {
+        program: process.execPath,
+        arguments: '--tray-action=check-updates',
+        iconPath,
+        iconIndex: 0,
+        title: 'Verificar Atualizações',
+        description: 'Verifica Windows, apps e drivers em 2º plano'
       }
     ]);
   }
 
-  createWindow();
+  createWindow(isAutoStart || Boolean(startupTrayAction));
   createTray();
   applyOverlayConfig(readOverlayConfig());
+
+  if (startupTrayAction) {
+    runSilentTrayAction(startupTrayAction);
+  }
 
   if (app.isPackaged && !readSchedulerState().autoStartConfigured) {
     setAutoStartEnabled(true);
@@ -1126,6 +1441,10 @@ app.on('before-quit', () => {
   overlayTelemetry.stop();
   globalShortcut.unregisterAll();
   destroyOverlayWindow();
+  if (trayHudWindow && !trayHudWindow.isDestroyed()) {
+    trayHudWindow.destroy();
+  }
+  trayHudWindow = null;
 });
 
 app.on('window-all-closed', () => {

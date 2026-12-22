@@ -254,10 +254,14 @@ export function DashboardView({
   const totalRamGB = liveMetrics?.totalRamGB ?? sysInfo?.totalRamGB ?? 0;
   const isCriticalRam = ramPercent >= 85;
 
+  const diskTotalGB = liveMetrics?.diskTotalGB ?? sysInfo?.diskTotalGB ?? 0;
+  const diskFreeGB = liveMetrics?.diskFreeGB ?? sysInfo?.diskFreeGB ?? 0;
   const diskUsedPercent =
-    sysInfo && sysInfo.diskTotalGB > 0
-      ? Math.round(((sysInfo.diskTotalGB - sysInfo.diskFreeGB) / sysInfo.diskTotalGB) * 100)
-      : 0;
+    liveMetrics?.diskUsedPercent !== undefined
+      ? Math.round(liveMetrics.diskUsedPercent)
+      : diskTotalGB > 0
+        ? Math.round(((diskTotalGB - diskFreeGB) / diskTotalGB) * 100)
+        : 0;
 
   const cleanedCpu = cleanCpuName(sysInfo?.cpuName);
 
@@ -333,7 +337,7 @@ export function DashboardView({
         <TelemetryGauge
           label="Disco (C:)"
           valueText={`${diskUsedPercent}%`}
-          subText={`${formatGB(sysInfo?.diskFreeGB)} GB livres de ${formatGB(sysInfo?.diskTotalGB)} GB`}
+          subText={`${formatGB(diskFreeGB)} GB livres de ${formatGB(diskTotalGB)} GB`}
           percent={diskUsedPercent}
           icon={<HardDrive className="w-4 h-4" />}
           staggerIndex={3}
